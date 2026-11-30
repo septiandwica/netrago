@@ -146,6 +146,22 @@
                 <p class="text-muted ml-3">No screen data recorded.</p>
             {{/has_screen_logs}}
         </div>
+
+        <h4>Side-Camera (Cam 2 · 45° Desk View) tracking</h4>
+        <div class="timeline-row">
+            {{#has_sidecam_logs}}
+                {{#sidecam_logs}}
+                    <div class="timeline-item">
+                        <span class="timeline-time">{{time_str}}</span>
+                        <img src="{{imagedata}}" class="timeline-img {{is_susp}}" onclick="showNetragoPreview(this.src)" title="{{event_raw}}">
+                        <div class="timeline-pill {{is_susp}}" title="{{event_raw}}">{{event_clean}}</div>
+                    </div>
+                {{/sidecam_logs}}
+            {{/has_sidecam_logs}}
+            {{^has_sidecam_logs}}
+                <p class="text-muted ml-3">No side-camera (Cam 2) data recorded.</p>
+            {{/has_sidecam_logs}}
+        </div>
         
         <h4 class="mt-4 border-top pt-4">Identity Verification (KYC)</h4>
         <a href="{{reset_url}}" class="btn btn-sm btn-danger mb-4" onclick="return confirm('Are you sure you want to reset KYC for this user? They will have to retake their selfie and ID.');"><i class="fa fa-refresh"></i> Reset KYC Verification</a>

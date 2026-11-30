@@ -99,6 +99,14 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
 
             this.initSystemHealthMonitor();
 
+            // Preload AI models ONCE at initial page load (never re-load during exam)
+            if (this.config.requirecamera == 1) {
+                this.preloadAiModelsOnce();
+                if (this.config.allow_object_detection != 0) {
+                    this.initObjectDetector();
+                }
+            }
+
             this.syncOfflineVault();
 
             this.bindSubmitListener();
@@ -298,6 +306,27 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 });
         },
         
+        preloadAiModelsOnce: function() {
+            var self = this;
+            if (self.modelsLoaded) return Promise.resolve();
+            if (typeof faceapi === 'undefined') return Promise.resolve();
+
+            if (!window._netragoModelsPromise) {
+                var modelPath = M.cfg.wwwroot + '/local/netrago/models';
+                window._netragoModelsPromise = Promise.all([
+                    faceapi.nets.ssdMobilenetv1.isLoaded ? Promise.resolve() : faceapi.nets.ssdMobilenetv1.loadFromUri(modelPath),
+                    faceapi.nets.faceLandmark68Net.isLoaded ? Promise.resolve() : faceapi.nets.faceLandmark68Net.loadFromUri(modelPath),
+                    faceapi.nets.faceRecognitionNet.isLoaded ? Promise.resolve() : faceapi.nets.faceRecognitionNet.loadFromUri(modelPath)
+                ]);
+            }
+
+            return window._netragoModelsPromise.then(function() {
+                self.modelsLoaded = true;
+            }).catch(function(err) {
+                console.error("NetraGo AI Model Load Error:", err);
+            });
+        },
+
         startProctoringAndUnlock: function() {
             var self = this;
             if (this._startAttemptFired) return;
@@ -310,17 +339,8 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 this.canvasElement.style.display = 'none';
                 document.body.appendChild(this.canvasElement);
 
-                this.modelsLoaded = false;
-                var modelPath = M.cfg.wwwroot + '/local/netrago/models';
-                Promise.all([
-                    faceapi.nets.ssdMobilenetv1.loadFromUri(modelPath),
-                    faceapi.nets.faceLandmark68Net.loadFromUri(modelPath),
-                    faceapi.nets.faceRecognitionNet.loadFromUri(modelPath)
-                ]).then(() => {
-                    self.modelsLoaded = true;
-                }).catch(err => {
-                    console.error("NetraGo AI Model Load Error:", err);
-                });
+                // Reuse already-loaded AI models (do NOT re-download or re-parse weights!)
+                this.preloadAiModelsOnce();
 
                 this.intervalId = setInterval(function() {
                     self.takeSnapshot('snapshot');
@@ -333,12 +353,14 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 // Start continuous real-time AI Face & 68-Landmark Tracker
                 self.startRealtimeFaceTracker();
 
-                // Initialize isolated Web Worker for forbidden object detection (cell phone, book, laptop)
+                // Start Object Detection loop (worker already preloaded in init())
                 if (self.config.allow_object_detection != 0) {
-                    self.initObjectDetector();
+                    if (!self.objectWorker) {
+                        self.initObjectDetector();
+                    }
                     self.objectLoopId = setInterval(function() {
                         self.detectObjectsLoop();
-                    }, 5000);
+                    }, 12000);
                 }
 
                 setTimeout(function() {
@@ -587,50 +609,44 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             var ram = navigator.deviceMemory ? (navigator.deviceMemory + 'GB') : '';
             var specLabel = cores + 'C' + (ram ? ('/' + ram) : '');
 
-            // 1. Measure UI thread responsiveness (FPS / lag)
-            var frameCount = 0;
-            var lastFpsTime = performance.now();
-            var measureFps = function(now) {
-                frameCount++;
-                if (now - lastFpsTime >= 2000) {
-                    var fps = Math.round((frameCount * 1000) / (now - lastFpsTime));
-                    frameCount = 0;
-                    lastFpsTime = now;
+            // 1. Lightweight Event-Loop Lag Check every 3s (zero 60FPS CPU overhead)
+            var lastTick = performance.now();
+            setInterval(function() {
+                var now = performance.now();
+                var drift = Math.max(0, Math.round(now - lastTick - 3000));
+                lastTick = now;
 
-                    var healthLabel = 'Healthy (' + specLabel + ')';
-                    var hudHealthLabel = 'PC: Healthy';
-                    var healthColor = '#22c55e';
-                    var preflightTextColor = '#166534';
+                var healthLabel = 'Healthy (' + specLabel + ')';
+                var hudHealthLabel = 'PC: Healthy';
+                var healthColor = '#22c55e';
+                var preflightTextColor = '#166534';
 
-                    if (fps < 15 || cores <= 2) {
-                        healthLabel = 'Heavy Load (' + fps + ' FPS)';
-                        hudHealthLabel = 'PC: Lagging';
-                        healthColor = '#ef4444';
-                        preflightTextColor = '#991b1b';
-                    } else if (fps < 30) {
-                        healthLabel = 'Moderate (' + specLabel + ')';
-                        hudHealthLabel = 'PC: Moderate';
-                        healthColor = '#f59e0b';
-                        preflightTextColor = '#92400e';
-                    }
-
-                    var pfDot = document.getElementById('nf-health-dot');
-                    var pfText = document.getElementById('nf-health-text');
-                    if (pfDot) pfDot.style.background = healthColor;
-                    if (pfText) {
-                        pfText.innerText = healthLabel;
-                        pfText.style.color = preflightTextColor;
-                    }
-
-                    var hudPc = document.getElementById('netrago-hud-pc-health');
-                    if (hudPc) {
-                        hudPc.innerText = hudHealthLabel;
-                        hudPc.style.color = healthColor === '#22c55e' ? '#4ade80' : healthColor;
-                    }
+                if (drift > 600 || cores <= 2) {
+                    healthLabel = 'Heavy Load (Lag ' + drift + 'ms)';
+                    hudHealthLabel = 'PC: Lagging';
+                    healthColor = '#ef4444';
+                    preflightTextColor = '#991b1b';
+                } else if (drift > 250) {
+                    healthLabel = 'Moderate (' + specLabel + ')';
+                    hudHealthLabel = 'PC: Moderate';
+                    healthColor = '#f59e0b';
+                    preflightTextColor = '#92400e';
                 }
-                requestAnimationFrame(measureFps);
-            };
-            requestAnimationFrame(measureFps);
+
+                var pfDot = document.getElementById('nf-health-dot');
+                var pfText = document.getElementById('nf-health-text');
+                if (pfDot) pfDot.style.background = healthColor;
+                if (pfText) {
+                    pfText.innerText = healthLabel;
+                    pfText.style.color = preflightTextColor;
+                }
+
+                var hudPc = document.getElementById('netrago-hud-pc-health');
+                if (hudPc) {
+                    hudPc.innerText = hudHealthLabel;
+                    hudPc.style.color = healthColor === '#22c55e' ? '#4ade80' : healthColor;
+                }
+            }, 3000);
 
             // 2. Measure Network Latency (Ping) to Moodle server every 5 seconds
             var pingUrl = (self.config && self.config.ajaxurl) ? self.config.ajaxurl : window.location.href;
@@ -856,6 +872,9 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                         var sideImg = document.getElementById('netrago-hud-sidecam-img');
                         var sidePh = document.getElementById('netrago-hud-sidecam-placeholder');
                         var cam2Lbl = document.getElementById('netrago-hud-cam2-label');
+                        if (isConn && data.latest_frame) {
+                            self.latestSideCamFrame = data.latest_frame;
+                        }
                         if (sideImg && sidePh) {
                             if (isConn && data.latest_frame) {
                                 sideImg.src = data.latest_frame;
@@ -982,14 +1001,17 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             
             if (self.config.allow_focusloss == 1) {
                 frameDoc.defaultView.addEventListener('blur', function() {
-                    if (!self.proctoringStarted) return;
-                    // Only trigger if the parent is also blurred, or if they clicked outside the browser entirely
-                    // Wait 500ms to see if they just clicked between frame and parent
+                    if (!self.proctoringStarted || window.isSubmitting) return;
                     setTimeout(function() {
-                        if (!document.hasFocus() && !frameDoc.hasFocus()) {
+                        if (!self.proctoringStarted || window.isSubmitting) return;
+                        var hasModal = document.querySelector('.moodle-dialogue-base[aria-hidden="false"], .modal.show');
+                        if (hasModal) return;
+                        var fDocFocus = false;
+                        try { fDocFocus = frameDoc && frameDoc.hasFocus && frameDoc.hasFocus(); } catch(e) {}
+                        if (!document.hasFocus() && !fDocFocus && document.visibilityState === 'visible') {
                             self.handleViolation('Focus lost (clicked outside quiz).');
                         }
-                    }, 500);
+                    }, 900);
                 });
             }
         },
@@ -1028,6 +1050,11 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                         return;
                     }
 
+                    // Ignore if a Moodle notification/alert modal is currently open
+                    if (document.querySelector('.moodle-dialogue-base[aria-hidden="false"], .modal.show')) {
+                        return;
+                    }
+
                     self.playAlertChime(true);
                     self.handleViolation('Focus lost (clicked outside exam window).');
                     setTimeout(function() {
@@ -1038,7 +1065,7 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                             self.takeScreenSnapshot('focus_loss_snapshot');
                         }
                     }, 800);
-                }, 400);
+                }, 900);
             });
 
             // Cursor leaving browser viewport detection
@@ -1152,7 +1179,7 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 var isFS = document.fullscreenElement || document.mozFullScreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
                 if (!isFS) {
                     if (window.isSubmitting) return; // Allow exit during submit
-                    if (self.proctoringStarted) {
+                    if (self.proctoringStarted && self._wasFullscreen) {
                         self.playAlertChime(true);
                         self.handleViolation('Fullscreen exit detected.');
                         if (self.config.requirecamera == 1 && self.videoElement) {
@@ -1164,6 +1191,7 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                         createFSOVerlay();
                     }
                 } else {
+                    self._wasFullscreen = true;
                     removeFSOVerlay();
                 }
             };
@@ -1589,17 +1617,15 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                     var idText = st.matchPct !== null ? (' | ID:' + st.matchPct + '%') : '';
                     ctx.fillText('YAW:' + (st.yawDeg >= 0 ? '+' : '') + st.yawDeg + '°' + idText, 8, 13.5);
                 }
-
-                requestAnimationFrame(renderHudLoop);
             };
-            requestAnimationFrame(renderHudLoop);
+            setInterval(renderHudLoop, 120);
 
-            // Continuous AI Inference Tick (~6-8 FPS recursive loop)
+            // Lightweight AI Inference Tick (every 1200ms so main UI thread stays silky smooth)
             var trackTick = async function() {
                 if (!self._trackerRunning) return;
 
                 if (!self.proctoringStarted || !self.videoElement || !self.stream || !self.modelsLoaded || self.videoElement.videoWidth === 0) {
-                    setTimeout(trackTick, 300);
+                    setTimeout(trackTick, 600);
                     return;
                 }
 
@@ -1625,12 +1651,12 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                         st.multiFaceStreak = 0;
                         st.gazeAwayStreak = 0;
 
-                        if (st.noFaceStreak >= 14) {
+                        if (st.noFaceStreak >= 3) {
                             setHudStatus('ALERT: NO FACE', 'No Face Detected', '#ef4444', '#ef4444');
                             self.playAlertChime(true);
                             self.handleViolation('Face not found in camera frame.');
-                            st.noFaceStreak = 6; // Keep alert active without instant double-spam
-                        } else if (st.noFaceStreak >= 5) {
+                            st.noFaceStreak = 1; // Keep alert active without instant double-spam
+                        } else if (st.noFaceStreak >= 1) {
                             setHudStatus('WARNING: ABSENT', 'Position Face in Frame', '#f59e0b', '#f59e0b');
                         }
                     } else if (detections.length > 1) {
@@ -1641,7 +1667,7 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                         st.multiFaceStreak++;
                         st.noFaceStreak = 0;
 
-                        if (st.multiFaceStreak >= 4) {
+                        if (st.multiFaceStreak >= 2) {
                             setHudStatus('ALERT: MULTI FACE', 'Multiple Faces Detected', '#ef4444', '#ef4444');
                             self.playAlertChime(true);
                             self.handleViolation('Multiple faces detected in camera frame.');
@@ -1712,15 +1738,15 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                             st.gazeAwayStreak++;
                             st.boxColor = '#f59e0b';
                             st.boxLabel = 'GAZE WARNING';
-                            if (st.gazeAwayStreak >= 10) {
+                            if (st.gazeAwayStreak >= 3) {
                                 setHudStatus('WARNING: GAZE', gazeWarning, '#ef4444', '#ef4444');
                                 self.playAlertChime(false);
                                 var violationMsg = gazeWarning.indexOf('Down') !== -1
                                     ? 'Suspicious Gaze: Looking down (possibly at a phone).'
                                     : 'Suspicious Gaze: Looking far to the side.';
                                 self.handleViolation(violationMsg);
-                                st.gazeAwayStreak = 3;
-                            } else if (st.gazeAwayStreak >= 4) {
+                                st.gazeAwayStreak = 1;
+                            } else {
                                 setHudStatus('WARNING: GAZE', 'Look at Screen', '#f59e0b', '#f59e0b');
                             }
                         } else {
@@ -1734,7 +1760,7 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                     // Graceful recovery on transient video frame error
                 }
 
-                setTimeout(trackTick, 120);
+                setTimeout(trackTick, 1200);
             };
 
             setTimeout(trackTick, 500);
@@ -1780,6 +1806,9 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             
             this.takeSnapshot(reasonCode);
             this.takeScreenSnapshot('screen_' + reasonCode);
+            if (this.latestSideCamFrame) {
+                this.logEvent('sidecam_' + reasonCode, this.latestSideCamFrame);
+            }
             
             if (this.config.maxstrikes > 0 && this.strikes >= this.config.maxstrikes) {
                 // INSTANTLY BLOCK UI to prevent any further interaction

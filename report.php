@@ -168,6 +168,9 @@ if ($userid == 0) {
     
     if ($camera_enabled) $settings_arr[] = 'Camera';
     if ($screen_enabled) $settings_arr[] = 'Screen';
+    if (!empty($settings->requiredualcam)) {
+        $settings_arr[] = ((int)$settings->requiredualcam === 2) ? 'Dual-Camera (Mandatory)' : 'Dual-Camera (Optional)';
+    }
     if ($fs_enabled) $settings_arr[] = 'Fullscreen Enforced';
     if ($focus_enabled) $settings_arr[] = 'Tab Switching Blocked';
     if ($copypaste_enabled) $settings_arr[] = 'Copy-Paste Blocked';
@@ -192,23 +195,26 @@ if ($userid == 0) {
     $suspicious_count = 0;
     $camera_logs = [];
     $screen_logs = [];
+    $sidecam_logs = [];
     $left_test = 0;
     
     foreach ($logs as $log) {
-        if (strpos($log->eventtype, 'Face not found') !== false || strpos($log->eventtype, 'violation') !== false || strpos($log->eventtype, 'Unrecognized') !== false) {
+        $ev_lower = strtolower($log->eventtype);
+        $is_sidecam_log = (strpos($ev_lower, 'side_cam') !== false || strpos($ev_lower, 'sidecam') !== false);
+        $is_screen_log = (!$is_sidecam_log && (strpos($ev_lower, 'screen') !== false || strpos($ev_lower, 'devtools') !== false || strpos($ev_lower, 'fullscreen') !== false));
+
+        if (!$is_sidecam_log && (strpos($log->eventtype, 'Face not found') !== false || strpos($log->eventtype, 'violation') !== false || strpos($log->eventtype, 'Unrecognized') !== false)) {
             $suspicious_count++;
         }
         if (strpos($log->eventtype, 'tab_switch') !== false || strpos($log->eventtype, 'focus_loss') !== false || strpos($log->eventtype, 'visibility') !== false) {
             $left_test++;
         }
         
-        $is_screen_log = (strpos(strtolower($log->eventtype), 'screen') !== false || strpos($log->eventtype, 'devtools') !== false || strpos($log->eventtype, 'fullscreen') !== false);
-        
         $is_suspicious_event = false;
-        if (strpos($log->eventtype, 'violation') !== false || strpos(strtolower($log->eventtype), 'not found') !== false || strpos(strtolower($log->eventtype), 'unrecognized') !== false) {
+        if (strpos($log->eventtype, 'violation') !== false || strpos($ev_lower, 'not found') !== false || strpos($ev_lower, 'unrecognized') !== false || strpos($ev_lower, 'disconnected') !== false) {
             $is_suspicious_event = true;
         } else if (strpos($log->eventtype, 'tab_switch') !== false || strpos($log->eventtype, 'focus_loss') !== false) {
-            if ($is_screen_log) {
+            if ($is_screen_log || $is_sidecam_log) {
                 $is_suspicious_event = true;
             }
         }
@@ -223,7 +229,9 @@ if ($userid == 0) {
         
         if (empty($log->imagedata)) continue;
         
-        if ($is_screen_log) {
+        if ($is_sidecam_log) {
+            $sidecam_logs[] = $log_data;
+        } else if ($is_screen_log) {
             $screen_logs[] = $log_data;
         } else {
             $camera_logs[] = $log_data;
@@ -244,6 +252,9 @@ if ($userid == 0) {
     
     $context_data['screen_logs'] = $screen_logs;
     $context_data['has_screen_logs'] = !empty($screen_logs);
+
+    $context_data['sidecam_logs'] = $sidecam_logs;
+    $context_data['has_sidecam_logs'] = !empty($sidecam_logs);
     
     $kyc = $DB->get_record('local_netrago_kyc', ['userid' => $userid, 'cmid' => $cmid]);
     $context_data['reset_url'] = (new moodle_url('/local/netrago/report.php', ['cmid' => $cmid, 'userid' => $userid, 'action' => 'resetkyc', 'sesskey' => sesskey()]))->out(false);

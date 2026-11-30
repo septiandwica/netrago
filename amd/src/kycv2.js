@@ -41,10 +41,15 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
 
         preloadModels: async function() {
             try {
-                var modelPath = M.cfg.wwwroot + '/local/netrago/models';
-                await faceapi.nets.ssdMobilenetv1.loadFromUri(modelPath);
-                await faceapi.nets.faceLandmark68Net.loadFromUri(modelPath);
-                await faceapi.nets.faceRecognitionNet.loadFromUri(modelPath);
+                if (!window._netragoModelsPromise) {
+                    var modelPath = M.cfg.wwwroot + '/local/netrago/models';
+                    window._netragoModelsPromise = Promise.all([
+                        faceapi.nets.ssdMobilenetv1.isLoaded ? Promise.resolve() : faceapi.nets.ssdMobilenetv1.loadFromUri(modelPath),
+                        faceapi.nets.faceLandmark68Net.isLoaded ? Promise.resolve() : faceapi.nets.faceLandmark68Net.loadFromUri(modelPath),
+                        faceapi.nets.faceRecognitionNet.isLoaded ? Promise.resolve() : faceapi.nets.faceRecognitionNet.loadFromUri(modelPath)
+                    ]);
+                }
+                await window._netragoModelsPromise;
                 
                 // If models loaded successfully, update text
                 this.modelsReady = true;
