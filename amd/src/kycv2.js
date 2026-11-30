@@ -257,21 +257,15 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
 
         resetLivenessState: function() {
             this._liveness = {
-                stage: 'scan', // 'scan' -> 'blink' -> 'smile' -> 'verified'
+                stage: 'scan', // 'scan' -> 'smile' -> 'verified'
                 scanSamples: 0,
-                earSum: 0,
                 mouthSum: 0,
-                baselineEAR: 0.28,
                 baselineMouthRatio: 0.36,
-                sawEyesClosed: false,
-                smileFrames: 0,
                 autoCaptured: false,
-                scanY: 0,
-                scanDir: 1
+                scanY: 0
             };
             $('#liveness-pill-scan').text('1. Face Scan').css({ background: '#eff6ff', color: '#1d4ed8', borderColor: '#bfdbfe' });
-            $('#liveness-pill-blink').text('2. Blink Eyes').css({ background: '#f1f5f9', color: '#64748b', borderColor: '#e2e8f0' });
-            $('#liveness-pill-smile').text('3. Smile').css({ background: '#f1f5f9', color: '#64748b', borderColor: '#e2e8f0' });
+            $('#liveness-pill-smile').text('2. Quick Smile').css({ background: '#f1f5f9', color: '#64748b', borderColor: '#e2e8f0' });
         },
 
         playChime: function() {
@@ -433,17 +427,16 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                                     guideColor = '#f59e0b';
                                     guideMsg = 'Look straight at the camera';
                                 } else {
-                                    // Face is well-aligned -> Run Active Liveness State Machine!
+                                    // Face is well-aligned -> Fast 2-Step Liveness (Scan -> Quick Smile)
                                     if (lv.stage === 'scan') {
                                         guideColor = '#38bdf8';
                                         lv.scanSamples++;
-                                        lv.earSum += avgEAR;
                                         lv.mouthSum += mouthRatio;
-                                        var pct = Math.min(100, lv.scanSamples * 20);
-                                        guideMsg = 'Scanning Facial Geometry... ' + pct + '%';
+                                        var pct = Math.min(100, lv.scanSamples * 34);
+                                        guideMsg = 'Scanning Face... ' + pct + '%';
 
                                         // Draw animated AI laser scan line inside oval
-                                        lv.scanY = (lv.scanY + 12) % (ry * 2);
+                                        lv.scanY = (lv.scanY + 14) % (ry * 2);
                                         var ly = (cy - ry) + lv.scanY;
                                         ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
                                         ctx.lineWidth = 2;
@@ -452,55 +445,33 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                                         ctx.lineTo(cx + rx * 0.85, ly);
                                         ctx.stroke();
 
-                                        if (lv.scanSamples >= 5) {
-                                            lv.baselineEAR = lv.earSum / lv.scanSamples;
+                                        if (lv.scanSamples >= 3) {
                                             lv.baselineMouthRatio = lv.mouthSum / lv.scanSamples;
-                                            lv.stage = 'blink';
+                                            lv.stage = 'smile';
                                             self.playChime();
                                             $('#liveness-pill-scan').html('<i class="fa fa-check"></i> 1. Face Scanned').css({ background: '#dcfce7', color: '#166534', borderColor: '#86efac' });
-                                            $('#liveness-pill-blink').css({ background: '#eff6ff', color: '#1d4ed8', borderColor: '#bfdbfe' });
-                                        }
-                                    } else if (lv.stage === 'blink') {
-                                        guideColor = '#38bdf8';
-                                        if (!lv.sawEyesClosed) {
-                                            guideMsg = 'Challenge 1: Close Your Eyes Briefly';
-                                            if (avgEAR < lv.baselineEAR * 0.74) {
-                                                lv.sawEyesClosed = true;
-                                                guideMsg = 'Eyes Closed! Now Open Your Eyes';
-                                            }
-                                        } else {
-                                            guideMsg = 'Now Open Your Eyes';
-                                            if (avgEAR > lv.baselineEAR * 0.84) {
-                                                lv.stage = 'smile';
-                                                self.playChime();
-                                                $('#liveness-pill-blink').html('<i class="fa fa-check"></i> 2. Blink Verified').css({ background: '#dcfce7', color: '#166534', borderColor: '#86efac' });
-                                                $('#liveness-pill-smile').css({ background: '#eff6ff', color: '#1d4ed8', borderColor: '#bfdbfe' });
-                                            }
+                                            $('#liveness-pill-smile').css({ background: '#eff6ff', color: '#1d4ed8', borderColor: '#bfdbfe' });
+                                            // Enable manual capture as fallback so user is never stuck
+                                            $('#btn-selfie').prop('disabled', false).html('<i class="fa fa-camera"></i> Capture Selfie');
                                         }
                                     } else if (lv.stage === 'smile') {
                                         guideColor = '#38bdf8';
-                                        guideMsg = 'Challenge 2: Smile Clearly at Camera';
-                                        if (mouthRatio > lv.baselineMouthRatio * 1.12) {
-                                            lv.smileFrames++;
-                                            if (lv.smileFrames >= 2) {
-                                                lv.stage = 'verified';
-                                                self.playChime();
-                                                $('#liveness-pill-smile').html('<i class="fa fa-check"></i> 3. Smile Verified').css({ background: '#dcfce7', color: '#166534', borderColor: '#86efac' });
-                                                $('#btn-selfie').prop('disabled', false).html('<i class="fa fa-camera"></i> Capture Verified Selfie');
-                                            }
-                                        } else {
-                                            lv.smileFrames = 0;
+                                        guideMsg = 'Now Give a Quick Smile!';
+                                        if (mouthRatio > lv.baselineMouthRatio * 1.08) {
+                                            lv.stage = 'verified';
+                                            self.playChime();
+                                            $('#liveness-pill-smile').html('<i class="fa fa-check"></i> 2. Smile Verified').css({ background: '#dcfce7', color: '#166534', borderColor: '#86efac' });
                                         }
                                     } else if (lv.stage === 'verified') {
                                         guideColor = '#22c55e';
-                                        guideMsg = 'Human Liveness Verified · Capturing...';
+                                        guideMsg = 'Verified · Capturing Selfie...';
                                         if (!lv.autoCaptured) {
                                             lv.autoCaptured = true;
                                             setTimeout(function() {
                                                 if ($('#nf-step-kyc-selfie').hasClass('active')) {
                                                     $('#btn-selfie').trigger('click');
                                                 }
-                                            }, 450);
+                                            }, 350);
                                         }
                                     }
                                 }
