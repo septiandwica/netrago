@@ -85,6 +85,7 @@ $is_seb = (!empty($_SERVER['HTTP_X_SAFEEXAMBROWSER_CONFIGKEYHASH']) ||
 $cfg_tabswitch = get_config('local_netrago', 'allow_tabswitch');
 $cfg_objdetect = get_config('local_netrago', 'allow_object_detection');
 $cfg_dualcam   = get_config('local_netrago', 'allow_dualcam');
+$cfg_req_dual  = get_config('local_netrago', 'require_dualcam');
 $default_maxstrikes = get_config('local_netrago', 'default_maxstrikes');
 $fallback_maxstrikes = ($default_maxstrikes !== false && $default_maxstrikes !== null) ? (int)$default_maxstrikes : 3;
 
@@ -104,6 +105,7 @@ $config = [
     'allow_tabswitch' => ($cfg_tabswitch === false) ? 1 : (int)$cfg_tabswitch,
     'allow_object_detection' => ($cfg_objdetect === false) ? 1 : (int)$cfg_objdetect,
     'allow_dualcam' => ($cfg_dualcam === false) ? 1 : (int)$cfg_dualcam,
+    'require_dualcam' => ($cfg_req_dual === false) ? 0 : (int)$cfg_req_dual,
     'maxstrikes' => isset($settings->maxstrikes) ? (int)$settings->maxstrikes : $fallback_maxstrikes,
     'ajaxurl' => (new moodle_url('/local/netrago/ajax.php'))->out(false),
     'descriptor' => $descriptor_to_use,
@@ -154,6 +156,7 @@ $context_data = [
     'disablefocusloss' => $config['allow_focusloss'],
     'disabledevtools' => $config['allow_devtools'],
     'allow_dualcam' => $config['allow_dualcam'],
+    'require_dualcam' => ($config['allow_dualcam'] && $config['require_dualcam']) ? 1 : 0,
     'maxstrikes' => $config['maxstrikes'],
     'mobile_cam_url' => $mobile_cam_url,
     'mobile_qr_url' => 'https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=' . urlencode($mobile_cam_url),

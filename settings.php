@@ -105,6 +105,13 @@ if ($hassiteconfig) {
         1
     ));
 
+    $settings->add(new admin_setting_configcheckbox(
+        'local_netrago/require_dualcam',
+        'Require Mandatory Dual-Camera (Mobile QR)',
+        'If checked, students MUST scan the QR code and connect their smartphone side-camera before they are allowed to start the exam.',
+        0
+    ));
+
     $settings->add(new admin_setting_configselect(
         'local_netrago/default_maxstrikes',
         'Default Maximum Violations (Auto-Termination)',

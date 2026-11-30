@@ -69,31 +69,43 @@
         <!-- KYC Video Container -->
         {{#requirekyc}}
         <div id="kyc-video-container" style="display:none; text-align:center; margin-bottom: 20px;">
-            <video id="webcam" autoplay muted playsinline style="width: 100%; max-width: 600px; border-radius: 8px; border: 2px solid #ddd;"></video>
+            <div style="position:relative; display:inline-block; width:100%; max-width:480px; border-radius:12px; overflow:hidden; border:2px solid #cbd5e1; background:#000; box-shadow:0 8px 24px rgba(0,0,0,0.12);">
+                <video id="webcam" autoplay muted playsinline style="width:100%; display:block; transform:scaleX(-1);"></video>
+                <canvas id="kyc-overlay-canvas" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none;"></canvas>
+                <div id="kyc-ai-guidance" style="position:absolute; bottom:10px; left:50%; transform:translateX(-50%); background:rgba(15,23,42,0.85); color:#f8fafc; font-size:12px; font-weight:600; padding:5px 14px; border-radius:20px; border:1px solid rgba(255,255,255,0.2); white-space:nowrap; backdrop-filter:blur(4px); pointer-events:none;">
+                    Initializing AI Face Scanner...
+                </div>
+            </div>
         </div>
         {{/requirekyc}}
 
-        <!-- KYC Step 1: Selfie -->
+        <!-- KYC Step 1: Selfie & Active Liveness -->
         <div id="nf-step-kyc-selfie" class="netrago-step">
-            <h2>Step 1: Take a Selfie</h2>
-            <p>Look directly at the camera. Ensure your face is well-lit and not covered.</p>
+            <h2>Step 1: Live Face Scan &amp; Human Validation</h2>
+            <p id="kyc-step1-subtitle">Look directly at the camera inside the oval and follow the AI liveness prompts below.</p>
+            <div id="kyc-liveness-steps" style="display:flex; justify-content:center; gap:8px; margin:12px 0 16px 0; flex-wrap:wrap;">
+                <span id="liveness-pill-scan" style="font-size:12px; font-weight:600; padding:5px 12px; border-radius:20px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">1. Face Scan</span>
+                <span id="liveness-pill-blink" style="font-size:12px; font-weight:600; padding:5px 12px; border-radius:20px; background:#f1f5f9; color:#64748b; border:1px solid #e2e8f0;">2. Blink Eyes</span>
+                <span id="liveness-pill-smile" style="font-size:12px; font-weight:600; padding:5px 12px; border-radius:20px; background:#f1f5f9; color:#64748b; border:1px solid #e2e8f0;">3. Smile</span>
+            </div>
             <p id="selfie-error" style="color:#dc3545; font-weight:bold; display:none;"></p>
-            <button id="btn-selfie" class="netrago-btn"><i class="fa fa-camera"></i> Capture Selfie</button>
+            <button id="btn-selfie" class="netrago-btn" disabled><i class="fa fa-spinner fa-spin"></i> Complete Live Scan Above...</button>
         </div>
 
         <!-- KYC Step 2: ID Card -->
         <div id="nf-step-kyc-idcard" class="netrago-step">
             <h2>Step 2: Official ID Card</h2>
-            <p>Hold your ID Card (KTP/KTM/SIM) in front of the camera.</p>
+            <p>Hold your ID Card (KTP / KTM / Student ID) inside the rectangular guide without glare.</p>
             <p id="idcard-error" style="color:#dc3545; font-weight:bold; display:none;"></p>
-            <button id="btn-idcard" class="netrago-btn"><i class="fa fa-search"></i> Capture & Verify</button>
+            <button id="btn-idcard" class="netrago-btn"><i class="fa fa-search"></i> Capture &amp; Verify</button>
         </div>
 
         <!-- KYC Step 3: Result -->
         <div id="nf-step-kyc-result" class="netrago-step">
             <div class="netrago-spinner" id="kyc-result-spinner"></div>
             <h2 id="result-title">Verifying Identity...</h2>
-            <p id="result-desc">Comparing your selfie with the ID card.</p>
+            <div id="kyc-match-score" style="display:none; margin:12px auto; max-width:260px; padding:8px 14px; border-radius:8px; font-weight:700; font-size:14px;"></div>
+            <p id="result-desc">Comparing your live face biometrics with your ID card.</p>
             <button id="btn-retry" class="netrago-btn" style="display:none; background:#dc3545;"><i class="fa fa-refresh"></i> Try Again</button>
         </div>
 
@@ -166,11 +178,16 @@
                 <img src="{{mobile_qr_url}}" alt="Side-Camera QR Code" style="width:96px; height:96px; border-radius:6px; border:1px solid #e2e8f0; background:white; flex-shrink:0;" />
                 <div style="flex:1;">
                     <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;">
-                        <strong style="font-size:13px; color:#1e293b;"><i class="fa fa-mobile"></i> Dual-Camera Side Proctor</strong>
+                        <strong style="font-size:13px; color:#1e293b;">
+                            <i class="fa fa-mobile"></i> Dual-Camera Side Proctor
+                            {{#require_dualcam}}<span style="font-size:10px; background:#fee2e2; color:#991b1b; padding:1px 6px; border-radius:4px; margin-left:4px; border:1px solid #fca5a5;">REQUIRED</span>{{/require_dualcam}}
+                            {{^require_dualcam}}<span style="font-size:10px; background:#f1f5f9; color:#475569; padding:1px 6px; border-radius:4px; margin-left:4px;">Optional</span>{{/require_dualcam}}
+                        </strong>
                         <span id="nf-dualcam-badge" style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:12px; background:#fef3c7; color:#92400e; border:1px solid #fde68a;">Not Paired</span>
                     </div>
                     <p style="font-size:12px; color:#475569; margin:0 0 6px 0; line-height:1.4;">
-                        Scan this QR code with your smartphone and place it at a <strong>45° side angle</strong> showing your hands, desk, and laptop screen.
+                        {{#require_dualcam}}<strong>Mandatory:</strong> Scan this QR code with your smartphone and place it at a <strong>45° side angle</strong> showing your hands, desk, and laptop screen to unlock the Start button.{{/require_dualcam}}
+                        {{^require_dualcam}}Scan this QR code with your smartphone and place it at a <strong>45° side angle</strong> showing your hands, desk, and laptop screen.{{/require_dualcam}}
                     </p>
                     <a href="{{mobile_cam_url}}" target="_blank" style="font-size:11px; color:#2563eb; text-decoration:underline;">Open Pairing Link</a>
                 </div>

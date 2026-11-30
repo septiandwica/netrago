@@ -91,6 +91,8 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             
             this.monitorMultipleDisplays();
             
+            this.monitorRemoteDesktop();
+
             if (this.config.allow_dualcam == 1) {
                 this.initMobileSideCamMonitor();
             }
@@ -106,7 +108,13 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 self.bindPreflightEvents();
             });
 
-            $(document).on('netrago_kyc_done', function() {
+            $(document).on('netrago_kyc_done', function(e, descriptorArr) {
+                if (descriptorArr && Array.isArray(descriptorArr) && descriptorArr.length > 0) {
+                    self.baselineDescriptor = new Float32Array(descriptorArr);
+                    if (self._trackState) {
+                        self._trackState.matchPct = 99;
+                    }
+                }
                 $('.netrago-step').removeClass('active').css('display', '');
                 var step2 = document.getElementById('nf-step-2');
                 var step3 = document.getElementById('nf-step-3');
@@ -171,10 +179,7 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             var consentCheckbox = document.getElementById('nf-consent-checkbox');
             if (consentCheckbox) {
                 consentCheckbox.onchange = function(e) {
-                    var btnStart = document.getElementById('nf-btn-start-attempt');
-                    if (btnStart) {
-                        btnStart.disabled = !this.checked;
-                    }
+                    self.updateStartAttemptButton();
                 };
             }
 
@@ -205,11 +210,23 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 step3.classList.add('active');
                 step3.style.display = 'block';
             }
-            // Auto check consent if in SEB or enable start button
+            this.updateStartAttemptButton();
+        },
+
+        updateStartAttemptButton: function() {
             var consentCheckbox = document.getElementById('nf-consent-checkbox');
-            if (consentCheckbox && consentCheckbox.checked) {
-                var btnStart = document.getElementById('nf-btn-start-attempt');
-                if (btnStart) btnStart.disabled = false;
+            var btnStart = document.getElementById('nf-btn-start-attempt');
+            if (!btnStart) return;
+
+            var consentOk = consentCheckbox ? consentCheckbox.checked : false;
+            var needDual = (this.config && this.config.allow_dualcam == 1 && this.config.require_dualcam == 1);
+            var dualOk = !needDual || (this.mobileSideCamConnected === true);
+
+            btnStart.disabled = !(consentOk && dualOk);
+            if (needDual && !dualOk) {
+                btnStart.innerHTML = '<i class="fa fa-mobile"></i> Connect Mobile Side-Camera to Start';
+            } else {
+                btnStart.innerHTML = 'Start attempt';
             }
         },
         
@@ -311,9 +328,8 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                     self.monitorAudio();
                 }
 
-                self.faceLoopId = setInterval(function() {
-                    self.verifyFaceLoop();
-                }, 4000);
+                // Start continuous real-time AI Face & 68-Landmark Tracker
+                self.startRealtimeFaceTracker();
 
                 // Initialize isolated Web Worker for forbidden object detection (cell phone, book, laptop)
                 if (self.config.allow_object_detection != 0) {
@@ -585,22 +601,12 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                         var topObj = e.data.objects[0];
                         var objLabel = topObj.class.toUpperCase() + ' (' + Math.round(topObj.score * 100) + '%)';
 
-                        // Draw red bounding box on HUD canvas
-                        var hudCanvas = document.getElementById('netrago-hud-canvas');
-                        if (hudCanvas && topObj.bbox) {
-                            var ctx = hudCanvas.getContext('2d');
-                            var scaleX = hudCanvas.width / 320;
-                            var scaleY = hudCanvas.height / 240;
-                            var bx = (320 - (topObj.bbox[0] + topObj.bbox[2])) * scaleX;
-                            var by = topObj.bbox[1] * scaleY;
-                            var bw = topObj.bbox[2] * scaleX;
-                            var bh = topObj.bbox[3] * scaleY;
-                            ctx.strokeStyle = '#ef4444';
-                            ctx.lineWidth = 3;
-                            ctx.strokeRect(bx, by, bw, bh);
-                            ctx.fillStyle = '#ef4444';
-                            ctx.font = 'bold 9px sans-serif';
-                            ctx.fillText(objLabel, bx + 4, by > 15 ? by - 4 : by + 12);
+                        if (self._trackState && topObj.bbox) {
+                            self._trackState.objectBox = {
+                                bbox: topObj.bbox,
+                                label: objLabel,
+                                expires: Date.now() + 3000
+                            };
                         }
 
                         var hudPill = document.getElementById('netrago-hud-warning-pill');
@@ -660,6 +666,7 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                         if (isConn) {
                             self.mobileSideCamWasPaired = true;
                         }
+                        self.updateStartAttemptButton();
 
                         var preflightBadge = document.getElementById('nf-dualcam-badge');
                         if (preflightBadge) {
@@ -1027,17 +1034,157 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             var self = this;
             if (self.isSEB) return; // In SEB, multiple displays are prohibited by SEB kiosk natively
 
-            setInterval(function() {
-                if (!self.proctoringStarted) return;
-                if (window.screen && window.screen.isExtended) {
-                    if (!self.multipleDisplayLogged) {
-                        self.multipleDisplayLogged = true;
-                        self.handleViolation('Multiple displays connected during exam. Please unplug external monitors.');
-                        // Reset flag after 1 minute to avoid infinite loops if they ignore it
-                        setTimeout(() => { self.multipleDisplayLogged = false; }, 60000);
+            var showMultiDisplayCurtain = function() {
+                var curtain = document.getElementById('netrago-multidisplay-lockout');
+                if (!curtain) {
+                    curtain = document.createElement('div');
+                    curtain.id = 'netrago-multidisplay-lockout';
+                    curtain.style.cssText = 'position:fixed; inset:0; width:100vw; height:100vh; background:rgba(15, 23, 42, 0.96); z-index:2147483647; display:flex; flex-direction:column; align-items:center; justify-content:center; color:white; text-align:center; padding:24px; box-sizing:border-box; backdrop-filter:blur(10px); font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;';
+                    curtain.innerHTML = 
+                        '<div style="background:#1e293b; border:1px solid #ef4444; border-radius:16px; padding:36px; max-width:520px; width:100%; box-shadow:0 25px 50px -12px rgba(0, 0, 0, 0.5);">' +
+                            '<div style="width:68px; height:68px; border-radius:50%; background:rgba(239, 68, 68, 0.15); display:inline-flex; align-items:center; justify-content:center; margin-bottom:18px; color:#ef4444; font-size:28px;">' +
+                                '<i class="fa fa-desktop"></i>' +
+                            '</div>' +
+                            '<h2 style="font-size:22px; font-weight:700; margin:0 0 10px 0; color:#f8fafc;">EXAM LOCKED: External Monitor Detected</h2>' +
+                            '<p style="font-size:14px; color:#94a3b8; line-height:1.6; margin:0 0 20px 0;">' +
+                                'Dual-monitor or extended display setups are strictly prohibited during this proctored examination. Please disconnect all external monitors (HDMI / Type-C / AirPlay) to automatically resume.' +
+                            '</p>' +
+                            '<div style="background:rgba(239, 68, 68, 0.1); border:1px solid rgba(239, 68, 68, 0.3); border-radius:8px; padding:10px 14px; font-size:13px; color:#fca5a5; font-weight:600;">' +
+                                '<i class="fa fa-spinner fa-spin" style="margin-right:6px;"></i> Waiting for external display disconnection...' +
+                            '</div>' +
+                        '</div>';
+                    document.body.appendChild(curtain);
+                } else {
+                    curtain.style.display = 'flex';
+                }
+
+                var frame = document.getElementById('netrago-quiz-frame');
+                if (frame) {
+                    frame.style.filter = 'blur(8px)';
+                    frame.style.pointerEvents = 'none';
+                }
+            };
+
+            var hideMultiDisplayCurtain = function() {
+                var curtain = document.getElementById('netrago-multidisplay-lockout');
+                if (curtain && curtain.style.display !== 'none') {
+                    curtain.style.display = 'none';
+                    var fsCurtain = document.getElementById('netrago-fullscreen-lockout');
+                    var isFsLocked = fsCurtain && fsCurtain.style.display !== 'none';
+                    if (!isFsLocked) {
+                        var frame = document.getElementById('netrago-quiz-frame');
+                        if (frame) {
+                            frame.style.filter = 'none';
+                            frame.style.pointerEvents = 'auto';
+                            frame.focus();
+                        }
                     }
                 }
-            }, 5000);
+            };
+
+            setInterval(function() {
+                if (!self.proctoringStarted || window.isSubmitting) return;
+                if (window.screen && window.screen.isExtended) {
+                    showMultiDisplayCurtain();
+                    if (!self.multipleDisplayLogged) {
+                        self.multipleDisplayLogged = true;
+                        self.playAlertChime(true);
+                        self.handleViolation('Multiple displays connected during exam. Please unplug external monitors.');
+                        setTimeout(function() { self.multipleDisplayLogged = false; }, 60000);
+                    }
+                } else {
+                    hideMultiDisplayCurtain();
+                }
+            }, 3000);
+        },
+
+        monitorRemoteDesktop: function() {
+            var self = this;
+            if (self.isSEB) return;
+
+            var remoteKeywords = [
+                'teamviewer', 'anydesk', 'ultraviewer', 'rustdesk',
+                'parsec', 'splashtop', 'chrome remote', 'nomachine',
+                'vb-audio', 'voicemeeter', 'rdp', 'virtual audio'
+            ];
+
+            // Sensor A: Scan audio/video devices for virtual remote-desktop drivers
+            var checkVirtualDevices = function() {
+                if (!self.proctoringStarted || window.isSubmitting) return;
+                if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+
+                navigator.mediaDevices.enumerateDevices().then(function(devices) {
+                    for (var i = 0; i < devices.length; i++) {
+                        var label = (devices[i].label || '').toLowerCase();
+                        if (!label) continue;
+                        for (var k = 0; k < remoteKeywords.length; k++) {
+                            if (label.indexOf(remoteKeywords[k]) !== -1) {
+                                if (!self.remoteDriverLogged) {
+                                    self.remoteDriverLogged = true;
+                                    self.playAlertChime(true);
+                                    self.handleViolation('Remote desktop virtual driver detected (' + devices[i].label + ').');
+                                    setTimeout(function() { self.remoteDriverLogged = false; }, 60000);
+                                }
+                                return;
+                            }
+                        }
+                    }
+                }).catch(function() {});
+            };
+
+            setInterval(checkVirtualDevices, 15000);
+
+            // Sensor B: Mouse Teleport / Remote Cursor Jump Anomaly Detection
+            var lastX = null;
+            var lastY = null;
+            var lastTime = 0;
+            var lastEnterTime = 0;
+            var teleportStreak = 0;
+            var lastTeleportTime = 0;
+
+            document.documentElement.addEventListener('mouseenter', function() {
+                lastEnterTime = Date.now();
+                lastX = null;
+                lastY = null;
+            });
+
+            document.addEventListener('mousemove', function(e) {
+                if (!self.proctoringStarted || window.isSubmitting) return;
+                var now = Date.now();
+                if (now - lastEnterTime < 250) {
+                    lastX = e.clientX;
+                    lastY = e.clientY;
+                    lastTime = now;
+                    return;
+                }
+
+                if (lastX !== null && lastY !== null) {
+                    var dt = now - lastTime;
+                    var dist = Math.hypot(e.clientX - lastX, e.clientY - lastY);
+
+                    // Instant jump > 450px in < 30ms without leaving window indicates synthetic/remote cursor
+                    if (dt > 0 && dt < 30 && dist > 450) {
+                        if (now - lastTeleportTime < 30000) {
+                            teleportStreak++;
+                        } else {
+                            teleportStreak = 1;
+                        }
+                        lastTeleportTime = now;
+
+                        if (teleportStreak >= 3 && !self.remoteCursorLogged) {
+                            self.remoteCursorLogged = true;
+                            self.playAlertChime(true);
+                            self.handleViolation('Remote cursor anomaly detected (synthetic mouse teleportation).');
+                            teleportStreak = 0;
+                            setTimeout(function() { self.remoteCursorLogged = false; }, 45000);
+                        }
+                    }
+                }
+
+                lastX = e.clientX;
+                lastY = e.clientY;
+                lastTime = now;
+            });
         },
 
         monitorAudio: function() {
@@ -1097,53 +1244,39 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             }
         },
 
-        verifyFaceLoop: async function() {
-            if (!this.videoElement || !this.stream || !this.modelsLoaded) return;
+        startRealtimeFaceTracker: function() {
+            var self = this;
+            if (self._trackerRunning) return;
+            self._trackerRunning = true;
 
-            var hudCanvas = document.getElementById('netrago-hud-canvas');
-            var hudPill = document.getElementById('netrago-hud-warning-pill');
-            var hudDot = document.getElementById('netrago-hud-dot');
-            var hudTitle = document.getElementById('netrago-hud-title');
-
-            var canvas = document.createElement('canvas');
-            canvas.width = this.videoElement.videoWidth || 320;
-            canvas.height = this.videoElement.videoHeight || 240;
-            canvas.getContext('2d', { willReadFrequently: true }).drawImage(this.videoElement, 0, 0);
-
-            var detections = await faceapi.detectAllFaces(canvas).withFaceLandmarks().withFaceDescriptors();
-            
-            var drawHudBox = function(box, color, label) {
-                if (!hudCanvas) return;
-                var ctx = hudCanvas.getContext('2d');
-                ctx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
-                if (!box) return;
-
-                var scaleX = hudCanvas.width / (canvas.width || 320);
-                var scaleY = hudCanvas.height / (canvas.height || 240);
-                // Video is mirrored via scaleX(-1), so mirror X coordinate
-                var x = (canvas.width - (box.x + box.width)) * scaleX;
-                var y = box.y * scaleY;
-                var w = box.width * scaleX;
-                var h = box.height * scaleY;
-
-                ctx.strokeStyle = color;
-                ctx.lineWidth = 2.5;
-                ctx.beginPath();
-                if (ctx.roundRect) {
-                    ctx.roundRect(x, y, w, h, 6);
-                } else {
-                    ctx.rect(x, y, w, h);
-                }
-                ctx.stroke();
-
-                if (label) {
-                    ctx.fillStyle = color;
-                    ctx.font = 'bold 9px sans-serif';
-                    ctx.fillText(label, x + 4, y > 15 ? y - 4 : y + 12);
-                }
+            // Tracking state for smooth 60FPS LERP rendering & temporal confidence buffering
+            self._trackState = {
+                targetBox: null,
+                smoothBox: null,
+                landmarks: null,
+                boxColor: '#22c55e',
+                boxLabel: 'TRACKING',
+                yawDeg: 0,
+                pitchRatio: 1.0,
+                matchPct: self.baselineDescriptor ? 99 : null,
+                noFaceStreak: 0,
+                multiFaceStreak: 0,
+                gazeAwayStreak: 0,
+                mismatchStreak: 0,
+                lastBioCheck: 0,
+                lastCanvasW: 240,
+                lastCanvasH: 180
             };
 
+            var offCanvas = document.createElement('canvas');
+            offCanvas.width = 240;
+            offCanvas.height = 180;
+            var offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
+
             var setHudStatus = function(state, text, pillColor, dotColor) {
+                var hudPill = document.getElementById('netrago-hud-warning-pill');
+                var hudDot = document.getElementById('netrago-hud-dot');
+                var hudTitle = document.getElementById('netrago-hud-title');
                 if (hudPill) {
                     hudPill.innerText = text;
                     hudPill.style.color = pillColor;
@@ -1158,78 +1291,280 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 }
             };
 
-            if (detections.length === 0) {
-                drawHudBox(null);
-                setHudStatus('ALERT: NO FACE', 'No Face Detected', '#ef4444', '#ef4444');
-                this.playAlertChime(true);
-                this.handleViolation('Face not found in camera frame.');
-                return;
-            }
-            if (detections.length > 1) {
-                drawHudBox(detections[0].detection.box, '#ef4444', 'Multiple Faces');
-                setHudStatus('ALERT: MULTI FACE', 'Multiple Faces Detected', '#ef4444', '#ef4444');
-                this.playAlertChime(true);
-                this.handleViolation('Multiple faces detected in camera frame.');
-                return;
-            }
+            // 60 FPS Smooth Canvas Renderer (LERP box + 68-point facial mesh + telemetry)
+            var renderHudLoop = function() {
+                if (!self._trackerRunning) return;
+                var hudCanvas = document.getElementById('netrago-hud-canvas');
+                var st = self._trackState;
 
-            var face = detections[0];
-            var box = face.detection.box;
+                if (hudCanvas && self.proctoringStarted) {
+                    var ctx = hudCanvas.getContext('2d');
+                    ctx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
 
-            // Compare face descriptor against KYC baseline if available
-            if (this.baselineDescriptor) {
-                var distance = faceapi.euclideanDistance(face.descriptor, this.baselineDescriptor);
-                if (distance > 0.60) {
-                    drawHudBox(box, '#ef4444', 'Mismatch');
-                    setHudStatus('ALERT: MISMATCH', 'Unrecognized Face', '#ef4444', '#ef4444');
-                    this.playAlertChime(true);
-                    this.handleViolation('Unrecognized face detected. Does not match KYC identity.');
-                    return; // Stop further checks if identity is wrong
+                    var scaleX = hudCanvas.width / st.lastCanvasW;
+                    var scaleY = hudCanvas.height / st.lastCanvasH;
+
+                    if (st.targetBox) {
+                        if (!st.smoothBox) {
+                            st.smoothBox = {
+                                x: st.targetBox.x,
+                                y: st.targetBox.y,
+                                width: st.targetBox.width,
+                                height: st.targetBox.height
+                            };
+                        } else {
+                            // Smooth exponential interpolation (LERP)
+                            var alpha = 0.42;
+                            st.smoothBox.x += (st.targetBox.x - st.smoothBox.x) * alpha;
+                            st.smoothBox.y += (st.targetBox.y - st.smoothBox.y) * alpha;
+                            st.smoothBox.width += (st.targetBox.width - st.smoothBox.width) * alpha;
+                            st.smoothBox.height += (st.targetBox.height - st.smoothBox.height) * alpha;
+                        }
+
+                        var b = st.smoothBox;
+                        // Mirror X coordinate to match scaleX(-1) CSS video
+                        var x = (st.lastCanvasW - (b.x + b.width)) * scaleX;
+                        var y = b.y * scaleY;
+                        var w = b.width * scaleX;
+                        var h = b.height * scaleY;
+
+                        // Draw subtle full box
+                        ctx.strokeStyle = st.boxColor;
+                        ctx.lineWidth = 1.2;
+                        ctx.globalAlpha = 0.35;
+                        ctx.strokeRect(x, y, w, h);
+                        ctx.globalAlpha = 1.0;
+
+                        // Draw precision FaceID-style corner brackets
+                        var cornerLen = Math.max(8, Math.min(w, h) * 0.22);
+                        ctx.strokeStyle = st.boxColor;
+                        ctx.lineWidth = 2.5;
+                        ctx.beginPath();
+                        // Top-left
+                        ctx.moveTo(x, y + cornerLen); ctx.lineTo(x, y); ctx.lineTo(x + cornerLen, y);
+                        // Top-right
+                        ctx.moveTo(x + w - cornerLen, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + cornerLen);
+                        // Bottom-right
+                        ctx.moveTo(x + w, y + h - cornerLen); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w - cornerLen, y + h);
+                        // Bottom-left
+                        ctx.moveTo(x + cornerLen, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + h - cornerLen);
+                        ctx.stroke();
+
+                        // Label above box
+                        if (st.boxLabel) {
+                            ctx.fillStyle = st.boxColor;
+                            ctx.font = 'bold 9px monospace';
+                            ctx.fillText(st.boxLabel, x + 2, y > 14 ? y - 4 : y + 11);
+                        }
+
+                        // Draw 68-point facial landmark mesh & nose gaze vector
+                        if (st.landmarks && st.landmarks.positions) {
+                            var pts = st.landmarks.positions;
+                            ctx.fillStyle = st.boxColor;
+                            ctx.globalAlpha = 0.75;
+                            for (var p = 0; p < pts.length; p++) {
+                                // Key points: jawline (0-16), eyes (36-47), nose (27-35)
+                                if (p <= 16 || (p >= 27 && p <= 47)) {
+                                    var px = (st.lastCanvasW - pts[p].x) * scaleX;
+                                    var py = pts[p].y * scaleY;
+                                    ctx.beginPath();
+                                    ctx.arc(px, py, (p >= 36 && p <= 47) ? 1.4 : 1.1, 0, 2 * Math.PI);
+                                    ctx.fill();
+                                }
+                            }
+                            // Nose gaze direction vector
+                            if (pts[27] && pts[30]) {
+                                var nx1 = (st.lastCanvasW - pts[27].x) * scaleX;
+                                var ny1 = pts[27].y * scaleY;
+                                var nx2 = (st.lastCanvasW - pts[30].x) * scaleX;
+                                var ny2 = pts[30].y * scaleY;
+                                ctx.strokeStyle = '#38bdf8';
+                                ctx.lineWidth = 1.5;
+                                ctx.beginPath();
+                                ctx.moveTo(nx1, ny1);
+                                ctx.lineTo(nx2 + (nx2 - nx1) * 0.6, ny2 + (ny2 - ny1) * 0.6);
+                                ctx.stroke();
+                            }
+                            ctx.globalAlpha = 1.0;
+                        }
+                    } else {
+                        st.smoothBox = null;
+                    }
+
+                    // Draw prohibited object detection bounding box if active
+                    if (st.objectBox && Date.now() < st.objectBox.expires) {
+                        var ob = st.objectBox.bbox;
+                        var oscX = hudCanvas.width / 320;
+                        var oscY = hudCanvas.height / 240;
+                        var bx = (320 - (ob[0] + ob[2])) * oscX;
+                        var by = ob[1] * oscY;
+                        var bw = ob[2] * oscX;
+                        var bh = ob[3] * oscY;
+                        ctx.strokeStyle = '#ef4444';
+                        ctx.lineWidth = 2.5;
+                        ctx.strokeRect(bx, by, bw, bh);
+                        ctx.fillStyle = '#ef4444';
+                        ctx.font = 'bold 9px monospace';
+                        ctx.fillText(st.objectBox.label, bx + 4, by > 14 ? by - 4 : by + 12);
+                    }
+
+                    // Top-left Telemetry Overlay
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+                    ctx.fillRect(4, 4, 118, 14);
+                    ctx.fillStyle = '#e2e8f0';
+                    ctx.font = 'bold 8.5px monospace';
+                    var idText = st.matchPct !== null ? (' | ID:' + st.matchPct + '%') : '';
+                    ctx.fillText('YAW:' + (st.yawDeg >= 0 ? '+' : '') + st.yawDeg + '°' + idText, 8, 13.5);
                 }
-            }
-            
-            // Gaze & Head Pose Tracking Heuristics
-            var landmarks = face.landmarks;
-            if (landmarks) {
-                var jaw = landmarks.getJawOutline();
-                var nose = landmarks.getNose();
-                
-                var noseTip = nose[3];
-                var jawLeft = jaw[0];
-                var jawRight = jaw[16];
-                var jawBottom = jaw[8];
-                var noseBridge = nose[0];
-                
-                // 1. Yaw (Looking Left / Right)
-                var distLeft = Math.sqrt(Math.pow(noseTip.x - jawLeft.x, 2) + Math.pow(noseTip.y - jawLeft.y, 2));
-                var distRight = Math.sqrt(Math.pow(noseTip.x - jawRight.x, 2) + Math.pow(noseTip.y - jawRight.y, 2));
-                var yawRatio = distLeft / distRight;
-                
-                if (yawRatio < 0.4 || yawRatio > 2.5) {
-                    drawHudBox(box, '#f59e0b', 'Looking Away');
-                    setHudStatus('WARNING: GAZE', 'Looking Away', '#f59e0b', '#f59e0b');
-                    this.playAlertChime(false);
-                    this.handleViolation('Suspicious Gaze: Looking far to the side.');
+
+                requestAnimationFrame(renderHudLoop);
+            };
+            requestAnimationFrame(renderHudLoop);
+
+            // Continuous AI Inference Tick (~6-8 FPS recursive loop)
+            var trackTick = async function() {
+                if (!self._trackerRunning) return;
+
+                if (!self.proctoringStarted || !self.videoElement || !self.stream || !self.modelsLoaded || self.videoElement.videoWidth === 0) {
+                    setTimeout(trackTick, 300);
                     return;
                 }
-                
-                // 2. Pitch (Looking Down at a phone)
-                var distNoseToChin = Math.sqrt(Math.pow(noseTip.x - jawBottom.x, 2) + Math.pow(noseTip.y - jawBottom.y, 2));
-                var distBridgeToNose = Math.sqrt(Math.pow(noseBridge.x - noseTip.x, 2) + Math.pow(noseBridge.y - noseTip.y, 2));
-                var pitchRatio = distNoseToChin / distBridgeToNose;
-                
-                if (pitchRatio < 0.7) {
-                    drawHudBox(box, '#f59e0b', 'Looking Down');
-                    setHudStatus('WARNING: GAZE', 'Looking Down', '#f59e0b', '#f59e0b');
-                    this.playAlertChime(false);
-                    this.handleViolation('Suspicious Gaze: Looking down (possibly at a phone).');
-                    return;
-                }
-            }
 
-            // Face verified and centered
-            drawHudBox(box, '#22c55e', 'Verified');
-            setHudStatus('AI PROCTOR ACTIVE', 'Face Verified', '#22c55e', '#22c55e');
+                try {
+                    offCtx.drawImage(self.videoElement, 0, 0, offCanvas.width, offCanvas.height);
+                    var options = new faceapi.SsdMobilenetv1Options({ minConfidence: 0.52 });
+                    var now = Date.now();
+                    var st = self._trackState;
+                    var doBioCheck = (self.baselineDescriptor && (now - st.lastBioCheck > 6000));
+
+                    var detections;
+                    if (doBioCheck) {
+                        detections = await faceapi.detectAllFaces(offCanvas, options).withFaceLandmarks().withFaceDescriptors();
+                        st.lastBioCheck = now;
+                    } else {
+                        detections = await faceapi.detectAllFaces(offCanvas, options).withFaceLandmarks();
+                    }
+
+                    if (detections.length === 0) {
+                        st.targetBox = null;
+                        st.landmarks = null;
+                        st.noFaceStreak++;
+                        st.multiFaceStreak = 0;
+                        st.gazeAwayStreak = 0;
+
+                        if (st.noFaceStreak >= 14) {
+                            setHudStatus('ALERT: NO FACE', 'No Face Detected', '#ef4444', '#ef4444');
+                            self.playAlertChime(true);
+                            self.handleViolation('Face not found in camera frame.');
+                            st.noFaceStreak = 6; // Keep alert active without instant double-spam
+                        } else if (st.noFaceStreak >= 5) {
+                            setHudStatus('WARNING: ABSENT', 'Position Face in Frame', '#f59e0b', '#f59e0b');
+                        }
+                    } else if (detections.length > 1) {
+                        st.targetBox = detections[0].detection.box;
+                        st.landmarks = detections[0].landmarks;
+                        st.boxColor = '#ef4444';
+                        st.boxLabel = 'MULTI-FACE (' + detections.length + ')';
+                        st.multiFaceStreak++;
+                        st.noFaceStreak = 0;
+
+                        if (st.multiFaceStreak >= 4) {
+                            setHudStatus('ALERT: MULTI FACE', 'Multiple Faces Detected', '#ef4444', '#ef4444');
+                            self.playAlertChime(true);
+                            self.handleViolation('Multiple faces detected in camera frame.');
+                            st.multiFaceStreak = 0;
+                        }
+                    } else {
+                        // Exactly 1 face locked!
+                        var face = detections[0];
+                        st.targetBox = face.detection.box;
+                        st.landmarks = face.landmarks;
+                        st.noFaceStreak = 0;
+                        st.multiFaceStreak = 0;
+
+                        // 1. Biometric KYC Descriptor Verification (every 6s)
+                        if (doBioCheck && face.descriptor && self.baselineDescriptor) {
+                            var dist = faceapi.euclideanDistance(face.descriptor, self.baselineDescriptor);
+                            st.matchPct = Math.round(Math.max(0, Math.min(99, (1 - dist / 0.85) * 100)));
+                            if (dist > 0.60) {
+                                st.mismatchStreak++;
+                                if (st.mismatchStreak >= 2) {
+                                    st.boxColor = '#ef4444';
+                                    st.boxLabel = 'ID MISMATCH';
+                                    setHudStatus('ALERT: MISMATCH', 'Unrecognized Face', '#ef4444', '#ef4444');
+                                    self.playAlertChime(true);
+                                    self.handleViolation('Unrecognized face detected. Does not match KYC identity.');
+                                    st.mismatchStreak = 0;
+                                    setTimeout(trackTick, 150);
+                                    return;
+                                }
+                            } else {
+                                st.mismatchStreak = 0;
+                            }
+                        }
+
+                        // 2. Precision 68-Landmark Head Pose & Gaze Heuristics
+                        var lm = face.landmarks;
+                        var gazeWarning = null;
+                        if (lm) {
+                            var jaw = lm.getJawOutline();
+                            var nose = lm.getNose();
+                            var leftEye = lm.getLeftEye();
+                            var rightEye = lm.getRightEye();
+
+                            var noseTip = nose[3];
+                            var jawLeft = jaw[0];
+                            var jawRight = jaw[16];
+                            var jawBottom = jaw[8];
+
+                            // Yaw (degrees estimation)
+                            var distLeft = Math.hypot(noseTip.x - jawLeft.x, noseTip.y - jawLeft.y);
+                            var distRight = Math.hypot(noseTip.x - jawRight.x, noseTip.y - jawRight.y);
+                            st.yawDeg = Math.round(((distLeft - distRight) / (distLeft + distRight + 0.001)) * 90);
+
+                            // Pitch (eye-line to nose vs nose to chin)
+                            var eyeMidY = ((leftEye[0].y + leftEye[3].y) / 2 + (rightEye[0].y + rightEye[3].y) / 2) / 2;
+                            var distEyeToNose = Math.max(1, noseTip.y - eyeMidY);
+                            var distNoseToChin = Math.max(1, jawBottom.y - noseTip.y);
+                            st.pitchRatio = distNoseToChin / distEyeToNose;
+
+                            if (Math.abs(st.yawDeg) > 36) {
+                                gazeWarning = 'Looking Away (Yaw ' + st.yawDeg + '°)';
+                            } else if (st.pitchRatio < 0.72) {
+                                gazeWarning = 'Looking Down (Phone Alert)';
+                            }
+                        }
+
+                        if (gazeWarning) {
+                            st.gazeAwayStreak++;
+                            st.boxColor = '#f59e0b';
+                            st.boxLabel = 'GAZE WARNING';
+                            if (st.gazeAwayStreak >= 10) {
+                                setHudStatus('WARNING: GAZE', gazeWarning, '#ef4444', '#ef4444');
+                                self.playAlertChime(false);
+                                var violationMsg = gazeWarning.indexOf('Down') !== -1
+                                    ? 'Suspicious Gaze: Looking down (possibly at a phone).'
+                                    : 'Suspicious Gaze: Looking far to the side.';
+                                self.handleViolation(violationMsg);
+                                st.gazeAwayStreak = 3;
+                            } else if (st.gazeAwayStreak >= 4) {
+                                setHudStatus('WARNING: GAZE', 'Look at Screen', '#f59e0b', '#f59e0b');
+                            }
+                        } else {
+                            st.gazeAwayStreak = 0;
+                            st.boxColor = '#22c55e';
+                            st.boxLabel = 'FACE LOCKED';
+                            setHudStatus('AI PROCTOR ACTIVE', 'Face Verified', '#22c55e', '#22c55e');
+                        }
+                    }
+                } catch (err) {
+                    // Graceful recovery on transient video frame error
+                }
+
+                setTimeout(trackTick, 120);
+            };
+
+            setTimeout(trackTick, 500);
         },
 
         handleViolation: function(reason) {
@@ -1267,6 +1602,8 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             else if (reason.indexOf('Multiple faces') !== -1) reasonCode = 'multiple_faces_violation_' + this.strikes;
             else if (reason.indexOf('Prohibited object') !== -1) reasonCode = 'prohibited_object_violation_' + this.strikes;
             else if (reason.indexOf('side-camera') !== -1) reasonCode = 'side_cam_disconnected_' + this.strikes;
+            else if (reason.indexOf('Remote desktop') !== -1) reasonCode = 'remote_driver_violation_' + this.strikes;
+            else if (reason.indexOf('Remote cursor') !== -1) reasonCode = 'remote_cursor_anomaly_' + this.strikes;
             
             this.takeSnapshot(reasonCode);
             this.takeScreenSnapshot('screen_' + reasonCode);
