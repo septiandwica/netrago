@@ -26,6 +26,8 @@ $string['disabledevtools'] = 'Enable DevTools & Keyboard Blocking';
 $string['disabledevtools_help'] = 'Block F12, Ctrl+P, and other developer shortcuts.';
 $string['requirescreencapture'] = 'Require screen capture';
 $string['requirescreencapture_help'] = 'If enabled, students must share their screen. Snapshots of their screen will be taken when suspicious events occur.';
+$string['requiredualcam'] = 'Dual-Camera via Smartphone (QR)';
+$string['requiredualcam_help'] = 'Configure whether students can or must pair their smartphone as a 45-degree side-angle proctoring camera via QR code.';
 $string['maxstrikes'] = 'Maximum Violations (Strikes)';
 $string['maxstrikes_help'] = 'Set the maximum number of violations allowed before the quiz attempt is automatically terminated. Enter 0 to disable automatic termination (only logs violations).';
 

@@ -267,12 +267,9 @@ $ajax_url = (new moodle_url('/local/netrago/ajax_mobile.php'))->out(false);
                 tickCount++;
                 var saveLog = (tickCount % 6 === 1) ? 1 : 0; // Save snapshot to DB every 30s
 
-                var dataUrl = '';
-                if (saveLog === 1) {
-                    var ctx = canvas.getContext('2d');
-                    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                    dataUrl = canvas.toDataURL('image/jpeg', 0.45);
-                }
+                var ctx = canvas.getContext('2d');
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                var dataUrl = canvas.toDataURL('image/jpeg', 0.38);
 
                 var formData = new FormData();
                 formData.append('action', 'upload');

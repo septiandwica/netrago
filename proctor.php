@@ -89,6 +89,19 @@ $cfg_req_dual  = get_config('local_netrago', 'require_dualcam');
 $default_maxstrikes = get_config('local_netrago', 'default_maxstrikes');
 $fallback_maxstrikes = ($default_maxstrikes !== false && $default_maxstrikes !== null) ? (int)$default_maxstrikes : 3;
 
+$global_allow_dual = ($cfg_dualcam === false) ? 1 : (int)$cfg_dualcam;
+if ($global_allow_dual === 0) {
+    $activity_allow_dual = 0;
+    $activity_req_dual = 0;
+} elseif (isset($settings->requiredualcam)) {
+    $dc_mode = (int)$settings->requiredualcam;
+    $activity_allow_dual = ($dc_mode > 0) ? 1 : 0;
+    $activity_req_dual = ($dc_mode === 2) ? 1 : 0;
+} else {
+    $activity_allow_dual = 1;
+    $activity_req_dual = ($cfg_req_dual === false) ? 0 : (int)$cfg_req_dual;
+}
+
 $config = [
     'cmid' => $cmid,
     'courseid' => (int)$cm->course,
@@ -104,8 +117,8 @@ $config = [
     'allow_devtools' => get_config('local_netrago', 'allow_devtools') ? ($settings->disabledevtools ?? 0) : 0,
     'allow_tabswitch' => ($cfg_tabswitch === false) ? 1 : (int)$cfg_tabswitch,
     'allow_object_detection' => ($cfg_objdetect === false) ? 1 : (int)$cfg_objdetect,
-    'allow_dualcam' => ($cfg_dualcam === false) ? 1 : (int)$cfg_dualcam,
-    'require_dualcam' => ($cfg_req_dual === false) ? 0 : (int)$cfg_req_dual,
+    'allow_dualcam' => $activity_allow_dual,
+    'require_dualcam' => $activity_req_dual,
     'maxstrikes' => isset($settings->maxstrikes) ? (int)$settings->maxstrikes : $fallback_maxstrikes,
     'ajaxurl' => (new moodle_url('/local/netrago/ajax.php'))->out(false),
     'descriptor' => $descriptor_to_use,

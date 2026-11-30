@@ -97,6 +97,8 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 this.initMobileSideCamMonitor();
             }
 
+            this.initSystemHealthMonitor();
+
             this.syncOfflineVault();
 
             this.bindSubmitListener();
@@ -454,7 +456,7 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 }
             }
 
-            if (this.config.requirecamera == 1 && this.stream) {
+            if (this.config.requirecamera == 1 || this.config.requirescreencapture == 1 || this.config.allow_dualcam == 1) {
                 this.createProctorHud();
             }
         },
@@ -480,31 +482,73 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             var self = this;
             if (document.getElementById('netrago-proctor-hud')) return;
 
+            var showCam1 = (self.config.requirecamera == 1 && self.stream);
+            var showScreen = (!self.isSEB && self.config.requirescreencapture == 1 && self.screenStream);
+            var showCam2 = (self.config.allow_dualcam == 1);
+
             var hud = document.createElement('div');
             hud.id = 'netrago-proctor-hud';
-            hud.style.cssText = 'position:fixed; bottom:20px; right:20px; width:215px; background:rgba(15, 23, 42, 0.94); border:1px solid rgba(255, 255, 255, 0.2); border-radius:12px; box-shadow:0 12px 30px rgba(0,0,0,0.5); z-index:2147483640; overflow:hidden; font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; backdrop-filter:blur(8px); transition:border-color 0.3s ease; user-select:none;';
+            hud.style.cssText = 'position:fixed; bottom:18px; right:18px; width:240px; background:rgba(15, 23, 42, 0.95); border:1px solid rgba(255, 255, 255, 0.2); border-radius:12px; box-shadow:0 12px 30px rgba(0,0,0,0.55); z-index:2147483640; overflow:hidden; font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; backdrop-filter:blur(8px); transition:border-color 0.3s ease; user-select:none;';
+
+            var cam1Html = showCam1 ? (
+                '<div style="position:relative; width:240px; height:145px; background:#000; overflow:hidden;">' +
+                    '<video id="netrago-hud-video" autoplay muted playsinline style="width:100%; height:100%; object-fit:cover; transform:scaleX(-1); display:block;"></video>' +
+                    '<canvas id="netrago-hud-canvas" width="240" height="145" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none;"></canvas>' +
+                    '<div style="position:absolute; top:5px; right:6px; background:rgba(0,0,0,0.65); color:#e2e8f0; font-size:8.5px; font-weight:700; padding:1px 5px; border-radius:4px;">CAM 1</div>' +
+                    '<div id="netrago-hud-warning-pill" style="position:absolute; bottom:6px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,0.8); color:#22c55e; font-size:10px; font-weight:600; padding:2px 8px; border-radius:12px; white-space:nowrap; border:1px solid rgba(34, 197, 94, 0.4); pointer-events:none;">Face Verified</div>' +
+                '</div>'
+            ) : '';
+
+            var secondaryStripHtml = '';
+            if (showScreen || showCam2) {
+                var cols = (showScreen && showCam2) ? '1fr 1fr' : '1fr';
+                var screenTile = showScreen ? (
+                    '<div style="position:relative; height:64px; background:#020617; border-radius:6px; overflow:hidden; border:1px solid rgba(255,255,255,0.12);">' +
+                        '<video id="netrago-hud-screen-video" autoplay muted playsinline style="width:100%; height:100%; object-fit:cover; display:block;"></video>' +
+                        '<span style="position:absolute; bottom:3px; left:4px; background:rgba(0,0,0,0.75); color:#4ade80; font-size:8px; font-weight:700; padding:1px 5px; border-radius:4px;">SCREEN</span>' +
+                    '</div>'
+                ) : '';
+                var cam2Tile = showCam2 ? (
+                    '<div style="position:relative; height:64px; background:#020617; border-radius:6px; overflow:hidden; border:1px solid rgba(255,255,255,0.12); display:flex; align-items:center; justify-content:center;">' +
+                        '<img id="netrago-hud-sidecam-img" alt="Cam 2" style="width:100%; height:100%; object-fit:cover; display:none;" />' +
+                        '<span id="netrago-hud-sidecam-placeholder" style="font-size:9px; color:#64748b; text-align:center; padding:4px;">Cam 2<br>Not Paired</span>' +
+                        '<span id="netrago-hud-cam2-label" style="position:absolute; bottom:3px; left:4px; background:rgba(0,0,0,0.75); color:#94a3b8; font-size:8px; font-weight:700; padding:1px 5px; border-radius:4px;">CAM 2</span>' +
+                    '</div>'
+                ) : '';
+
+                secondaryStripHtml =
+                    '<div style="display:grid; grid-template-columns:' + cols + '; gap:6px; padding:6px; background:rgba(15, 23, 42, 0.9); border-top:1px solid rgba(255,255,255,0.08);">' +
+                        screenTile + cam2Tile +
+                    '</div>';
+            }
 
             hud.innerHTML = 
-                '<div id="netrago-hud-header" style="display:flex; align-items:center; justify-content:space-between; padding:8px 12px; background:rgba(30, 41, 59, 0.85); border-bottom:1px solid rgba(255, 255, 255, 0.1); cursor:move;">' +
+                '<div id="netrago-hud-header" style="display:flex; align-items:center; justify-content:space-between; padding:8px 10px; background:rgba(30, 41, 59, 0.9); border-bottom:1px solid rgba(255, 255, 255, 0.1); cursor:move;">' +
                     '<div style="display:flex; align-items:center; gap:6px;">' +
                         '<span id="netrago-hud-dot" style="width:8px; height:8px; border-radius:50%; background:#22c55e; display:inline-block; box-shadow:0 0 8px #22c55e;"></span>' +
                         '<span id="netrago-hud-title" style="font-size:10px; font-weight:700; color:#f8fafc; letter-spacing:0.4px; text-transform:uppercase;">AI Proctor Active</span>' +
                     '</div>' +
-                    '<span id="netrago-hud-strikes-badge" style="font-size:10px; font-weight:700; background:rgba(239, 68, 68, 0.2); color:#fca5a5; padding:2px 6px; border-radius:10px; border:1px solid rgba(239, 68, 68, 0.4);">Strikes: ' + self.strikes + (self.config.maxstrikes > 0 ? ('/' + self.config.maxstrikes) : '') + '</span>' +
+                    '<div style="display:flex; align-items:center; gap:6px;">' +
+                        '<span id="netrago-hud-strikes-badge" style="font-size:9.5px; font-weight:700; background:rgba(239, 68, 68, 0.2); color:#fca5a5; padding:2px 6px; border-radius:10px; border:1px solid rgba(239, 68, 68, 0.4);">Strikes: ' + self.strikes + (self.config.maxstrikes > 0 ? ('/' + self.config.maxstrikes) : '') + '</span>' +
+                        '<button id="netrago-hud-toggle" type="button" title="Minimize/Expand" style="background:transparent; border:none; color:#cbd5e1; font-size:11px; cursor:pointer; padding:0 3px; line-height:1;">_</button>' +
+                    '</div>' +
                 '</div>' +
-                '<div style="position:relative; width:215px; height:140px; background:#000; overflow:hidden;">' +
-                    '<video id="netrago-hud-video" autoplay muted playsinline style="width:100%; height:100%; object-fit:cover; transform:scaleX(-1); display:block;"></video>' +
-                    '<canvas id="netrago-hud-canvas" width="215" height="140" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none;"></canvas>' +
-                    '<div id="netrago-hud-warning-pill" style="position:absolute; bottom:6px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,0.8); color:#22c55e; font-size:10px; font-weight:600; padding:2px 8px; border-radius:12px; white-space:nowrap; border:1px solid rgba(34, 197, 94, 0.4); pointer-events:none;">Face Verified</div>' +
+                '<div id="netrago-hud-feeds-body">' +
+                    cam1Html +
+                    secondaryStripHtml +
                 '</div>' +
-                '<div style="display:flex; align-items:center; justify-content:space-between; padding:6px 12px; background:rgba(15, 23, 42, 0.95); font-size:10px; color:#94a3b8; border-top:1px solid rgba(255, 255, 255, 0.08);">' +
+                '<div style="display:flex; align-items:center; justify-content:space-between; padding:6px 10px; background:rgba(15, 23, 42, 0.95); font-size:10px; color:#94a3b8; border-top:1px solid rgba(255, 255, 255, 0.08);">' +
                     '<div style="display:flex; align-items:center; gap:5px;">' +
                         '<i class="fa fa-microphone" style="font-size:10px; color:#64748b;"></i>' +
                         '<div style="width:45px; height:4px; background:#334155; border-radius:2px; overflow:hidden;">' +
                             '<div id="netrago-hud-vu-bar" style="width:15%; height:100%; background:#22c55e; transition:width 0.1s ease;"></div>' +
                         '</div>' +
                     '</div>' +
-                    '<span id="netrago-hud-dualcam-badge" style="font-size:9px; color:' + (self.mobileSideCamConnected ? '#4ade80' : '#94a3b8') + '; font-weight:600;">' + (self.mobileSideCamConnected ? 'Side-Cam: LIVE' : 'Single Cam') + '</span>' +
+                    '<span id="netrago-hud-dualcam-badge" style="font-size:9px; color:' + (self.mobileSideCamConnected ? '#4ade80' : '#94a3b8') + '; font-weight:600;">' + (self.mobileSideCamConnected ? 'Side-Cam: LIVE' : (showCam2 ? 'Cam 2: Waiting' : 'Single Cam')) + '</span>' +
+                '</div>' +
+                '<div id="netrago-hud-sys-bar" style="display:flex; align-items:center; justify-content:space-between; padding:4px 10px 6px 10px; background:rgba(15, 23, 42, 0.98); font-size:9px; color:#94a3b8; border-top:1px solid rgba(255, 255, 255, 0.05);">' +
+                    '<span id="netrago-hud-pc-health" style="color:#4ade80; font-weight:600;">PC: Healthy</span>' +
+                    '<span id="netrago-hud-latency" style="font-family:monospace; color:#4ade80; font-weight:600;">Ping: --ms</span>' +
                 '</div>';
 
             document.body.appendChild(hud);
@@ -514,7 +558,118 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 hudVideo.srcObject = self.stream;
             }
 
+            var hudScreenVideo = document.getElementById('netrago-hud-screen-video');
+            if (hudScreenVideo && self.screenStream) {
+                hudScreenVideo.srcObject = self.screenStream;
+            }
+
+            var toggleBtn = document.getElementById('netrago-hud-toggle');
+            var feedsBody = document.getElementById('netrago-hud-feeds-body');
+            if (toggleBtn && feedsBody) {
+                toggleBtn.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    if (feedsBody.style.display === 'none') {
+                        feedsBody.style.display = 'block';
+                        toggleBtn.innerText = '_';
+                    } else {
+                        feedsBody.style.display = 'none';
+                        toggleBtn.innerText = '+';
+                    }
+                });
+            }
+
             self.makeDraggable(hud, document.getElementById('netrago-hud-header'));
+        },
+
+        initSystemHealthMonitor: function() {
+            var self = this;
+            var cores = navigator.hardwareConcurrency || 4;
+            var ram = navigator.deviceMemory ? (navigator.deviceMemory + 'GB') : '';
+            var specLabel = cores + 'C' + (ram ? ('/' + ram) : '');
+
+            // 1. Measure UI thread responsiveness (FPS / lag)
+            var frameCount = 0;
+            var lastFpsTime = performance.now();
+            var measureFps = function(now) {
+                frameCount++;
+                if (now - lastFpsTime >= 2000) {
+                    var fps = Math.round((frameCount * 1000) / (now - lastFpsTime));
+                    frameCount = 0;
+                    lastFpsTime = now;
+
+                    var healthLabel = 'Healthy (' + specLabel + ')';
+                    var hudHealthLabel = 'PC: Healthy';
+                    var healthColor = '#22c55e';
+                    var preflightTextColor = '#166534';
+
+                    if (fps < 15 || cores <= 2) {
+                        healthLabel = 'Heavy Load (' + fps + ' FPS)';
+                        hudHealthLabel = 'PC: Lagging';
+                        healthColor = '#ef4444';
+                        preflightTextColor = '#991b1b';
+                    } else if (fps < 30) {
+                        healthLabel = 'Moderate (' + specLabel + ')';
+                        hudHealthLabel = 'PC: Moderate';
+                        healthColor = '#f59e0b';
+                        preflightTextColor = '#92400e';
+                    }
+
+                    var pfDot = document.getElementById('nf-health-dot');
+                    var pfText = document.getElementById('nf-health-text');
+                    if (pfDot) pfDot.style.background = healthColor;
+                    if (pfText) {
+                        pfText.innerText = healthLabel;
+                        pfText.style.color = preflightTextColor;
+                    }
+
+                    var hudPc = document.getElementById('netrago-hud-pc-health');
+                    if (hudPc) {
+                        hudPc.innerText = hudHealthLabel;
+                        hudPc.style.color = healthColor === '#22c55e' ? '#4ade80' : healthColor;
+                    }
+                }
+                requestAnimationFrame(measureFps);
+            };
+            requestAnimationFrame(measureFps);
+
+            // 2. Measure Network Latency (Ping) to Moodle server every 5 seconds
+            var pingUrl = (self.config && self.config.ajaxurl) ? self.config.ajaxurl : window.location.href;
+            var measureLatency = function() {
+                var t0 = performance.now();
+                fetch(pingUrl, { method: 'HEAD', cache: 'no-store' })
+                    .then(function() {
+                        var ms = Math.round(performance.now() - t0);
+                        var quality = ms < 120 ? 'Good' : (ms < 300 ? 'Fair' : 'High');
+                        var color = ms < 120 ? '#166534' : (ms < 300 ? '#92400e' : '#991b1b');
+                        var hudColor = ms < 120 ? '#4ade80' : (ms < 300 ? '#fbbf24' : '#ef4444');
+
+                        var pfLat = document.getElementById('nf-latency-text');
+                        if (pfLat) {
+                            pfLat.innerText = ms + ' ms (' + quality + ')';
+                            pfLat.style.color = color;
+                        }
+                        var hudLat = document.getElementById('netrago-hud-latency');
+                        if (hudLat) {
+                            hudLat.innerText = 'Ping: ' + ms + 'ms';
+                            hudLat.style.color = hudColor;
+                        }
+                    })
+                    .catch(function() {
+                        var pfLat = document.getElementById('nf-latency-text');
+                        if (pfLat) {
+                            pfLat.innerText = 'Offline / Unreachable';
+                            pfLat.style.color = '#991b1b';
+                        }
+                        var hudLat = document.getElementById('netrago-hud-latency');
+                        if (hudLat) {
+                            hudLat.innerText = 'Ping: Offline';
+                            hudLat.style.color = '#ef4444';
+                        }
+                    });
+            };
+
+            measureLatency();
+            setInterval(measureLatency, 5000);
         },
 
         makeDraggable: function(element, handle) {
@@ -692,8 +847,26 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                                 hudDualBadge.innerText = 'Side-Cam: LOST';
                                 hudDualBadge.style.color = '#ef4444';
                             } else {
-                                hudDualBadge.innerText = 'Single Cam';
+                                hudDualBadge.innerText = 'Cam 2: Waiting';
                                 hudDualBadge.style.color = '#94a3b8';
+                            }
+                        }
+
+                        // Update live Camera 2 thumbnail preview inside Floating HUD
+                        var sideImg = document.getElementById('netrago-hud-sidecam-img');
+                        var sidePh = document.getElementById('netrago-hud-sidecam-placeholder');
+                        var cam2Lbl = document.getElementById('netrago-hud-cam2-label');
+                        if (sideImg && sidePh) {
+                            if (isConn && data.latest_frame) {
+                                sideImg.src = data.latest_frame;
+                                sideImg.style.display = 'block';
+                                sidePh.style.display = 'none';
+                                if (cam2Lbl) cam2Lbl.style.color = '#4ade80';
+                            } else if (!isConn) {
+                                sideImg.style.display = 'none';
+                                sidePh.style.display = 'block';
+                                sidePh.innerHTML = self.mobileSideCamWasPaired ? 'Cam 2<br>Disconnected' : 'Cam 2<br>Not Paired';
+                                if (cam2Lbl) cam2Lbl.style.color = self.mobileSideCamWasPaired ? '#ef4444' : '#94a3b8';
                             }
                         }
 

@@ -58,6 +58,20 @@
         </div>
         {{/is_seb}}
 
+        <!-- Live System Health & Network Latency Telemetry Bar -->
+        <div id="netrago-health-bar" style="display:flex; align-items:center; justify-content:space-between; gap:8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 12px; margin-bottom:18px; font-size:12px; color:#334155; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:6px;">
+                <span id="nf-health-dot" style="width:8px; height:8px; border-radius:50%; background:#22c55e; display:inline-block;"></span>
+                <strong>PC Health:</strong>
+                <span id="nf-health-text" style="font-weight:600; color:#166534;">Checking...</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+                <i class="fa fa-signal" style="color:#64748b;"></i>
+                <strong>Latency:</strong>
+                <span id="nf-latency-text" style="font-family:monospace; font-weight:700; color:#0f172a;">-- ms</span>
+            </div>
+        </div>
+
         <!-- Loading Step -->
         <div id="nf-step-loading" class="netrago-step active">
             <div class="netrago-spinner" id="nf-loading-spinner"></div>

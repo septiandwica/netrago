@@ -54,6 +54,20 @@ function local_netrago_coursemodule_standard_elements($formwrapper, $mform) {
         $mform->setDefault('netrago_requirescreencapture', 0);
     }
 
+    $allow_dualcam_cfg = get_config('local_netrago', 'allow_dualcam');
+    if ($allow_dualcam_cfg === false || $allow_dualcam_cfg == 1) {
+        $dualcam_options = [
+            0 => 'No (Disabled)',
+            1 => 'Optional (Allow Smartphone QR Pairing)',
+            2 => 'Yes (Mandatory - Required to Start)',
+        ];
+        $default_dualcam = get_config('local_netrago', 'require_dualcam') ? 2 : 0;
+        $mform->addElement('select', 'netrago_requiredualcam', get_string('requiredualcam', 'local_netrago'), $dualcam_options);
+        $mform->setType('netrago_requiredualcam', PARAM_INT);
+        $mform->addHelpButton('netrago_requiredualcam', 'requiredualcam', 'local_netrago');
+        $mform->setDefault('netrago_requiredualcam', $default_dualcam);
+    }
+
     if (get_config('local_netrago', 'allow_copypaste')) {
         $mform->addElement('selectyesno', 'netrago_disablecopypaste', get_string('disablecopypaste', 'local_netrago'));
         $mform->addHelpButton('netrago_disablecopypaste', 'disablecopypaste', 'local_netrago');
@@ -101,6 +115,7 @@ function local_netrago_coursemodule_standard_elements($formwrapper, $mform) {
             $mform->setDefault('netrago_requireaudio', isset($settings->requireaudio) ? $settings->requireaudio : 0);
             $mform->setDefault('netrago_requirefullscreen', $settings->requirefullscreen);
             $mform->setDefault('netrago_requirescreencapture', $settings->requirescreencapture ?? 0);
+            $mform->setDefault('netrago_requiredualcam', $settings->requiredualcam ?? 0);
             $mform->setDefault('netrago_disablecopypaste', $settings->disablecopypaste);
             $mform->setDefault('netrago_disablefocusloss', $settings->disablefocusloss ?? 0);
             $mform->setDefault('netrago_disabledevtools', $settings->disabledevtools ?? 0);
@@ -131,12 +146,13 @@ function local_netrago_coursemodule_edit_post_actions($data, $course) {
     $requireaudio = isset($data->netrago_requireaudio) ? $data->netrago_requireaudio : 0;
     $requirefullscreen = isset($data->netrago_requirefullscreen) ? $data->netrago_requirefullscreen : 0;
     $requirescreencapture = isset($data->netrago_requirescreencapture) ? $data->netrago_requirescreencapture : 0;
+    $requiredualcam = isset($data->netrago_requiredualcam) ? (int)$data->netrago_requiredualcam : 0;
     $disablecopypaste = isset($data->netrago_disablecopypaste) ? $data->netrago_disablecopypaste : 0;
     $disablefocusloss = isset($data->netrago_disablefocusloss) ? $data->netrago_disablefocusloss : 0;
     $disabledevtools = isset($data->netrago_disabledevtools) ? $data->netrago_disabledevtools : 0;
     $maxstrikes = isset($data->netrago_maxstrikes) ? $data->netrago_maxstrikes : 3;
 
-    if ($requirecamera || $requireaudio || $requirefullscreen || $requirescreencapture || $disablecopypaste || $disablefocusloss || $disabledevtools) {
+    if ($requirecamera || $requireaudio || $requirefullscreen || $requirescreencapture || $requiredualcam || $disablecopypaste || $disablefocusloss || $disabledevtools) {
         $record = new stdClass();
         $record->cmid = $cmid;
         $record->requirecamera = $requirecamera;
@@ -144,6 +160,7 @@ function local_netrago_coursemodule_edit_post_actions($data, $course) {
         $record->requireaudio = $requireaudio;
         $record->requirefullscreen = $requirefullscreen;
         $record->requirescreencapture = $requirescreencapture;
+        $record->requiredualcam = $requiredualcam;
         $record->disablecopypaste = $disablecopypaste;
         $record->disablefocusloss = $disablefocusloss;
         $record->disabledevtools = $disabledevtools;

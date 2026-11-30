@@ -38,6 +38,7 @@ if (!is_dir($tempdir)) {
     @mkdir($tempdir, 0777, true);
 }
 $statusfile = $tempdir . '/netrago_mobile_' . $cmid . '_' . $uid . '.json';
+$framefile  = $tempdir . '/netrago_mobile_frame_' . $cmid . '_' . $uid . '.txt';
 
 if ($action === 'upload') {
     $imagedata = optional_param('imagedata', '', PARAM_RAW);
@@ -56,6 +57,10 @@ if ($action === 'upload') {
         'userid'    => $uid,
     ];
     file_put_contents($statusfile, json_encode($state));
+
+    if (!empty($imagedata)) {
+        @file_put_contents($framefile, $imagedata);
+    }
 
     // Persist periodic snapshot to Moodle proctoring logs (e.g. every 30s)
     if ($save_log === 1 && !empty($imagedata)) {
@@ -82,11 +87,14 @@ if ($action === 'status') {
     $data = json_decode($raw, true);
     $last_seen = isset($data['last_seen']) ? (int)$data['last_seen'] : 0;
     $age = time() - $last_seen;
+    $is_connected = ($last_seen > 0 && $age <= 20);
+    $latest_frame = ($is_connected && file_exists($framefile)) ? @file_get_contents($framefile) : '';
 
     echo json_encode([
-        'connected' => ($last_seen > 0 && $age <= 20),
-        'last_seen' => $last_seen,
-        'age'       => $age,
+        'connected'    => $is_connected,
+        'last_seen'    => $last_seen,
+        'age'          => $age,
+        'latest_frame' => $latest_frame,
     ]);
     die();
 }

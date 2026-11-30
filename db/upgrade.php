@@ -108,5 +108,14 @@ function xmldb_local_netrago_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026060806, 'local', 'netrago');
     }
 
+    if ($oldversion < 2026060812) {
+        $table = new xmldb_table('local_netrago');
+        $field = new xmldb_field('requiredualcam', XMLDB_TYPE_INTEGER, '2', null, XMLDB_NOTNULL, null, '0', 'requireaudio');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026060812, 'local', 'netrago');
+    }
+
     return true;
 }
