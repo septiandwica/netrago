@@ -398,6 +398,9 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
 
                     self.intervalId = setInterval(function() {
                         self.takeSnapshot('snapshot');
+                        if (self.config.requirescreencapture == 1 && self.screenStream) {
+                            self.takeScreenSnapshot('periodic');
+                        }
                     }, 60000);
 
                     if (self.config.requireaudio == 1) {
@@ -418,11 +421,22 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
 
                     setTimeout(function() {
                         self.takeSnapshot('snapshot');
-                    }, 3000);
+                        if (self.config.requirescreencapture == 1 && self.screenStream) {
+                            self.takeScreenSnapshot('periodic');
+                        }
+                    }, 3500);
 
                     setTimeout(launchQuiz, 450);
                 });
             } else {
+                if (this.config.requirescreencapture == 1 && this.screenStream) {
+                    setTimeout(function() {
+                        self.takeScreenSnapshot('periodic');
+                    }, 3500);
+                    this.screenIntervalId = setInterval(function() {
+                        self.takeScreenSnapshot('periodic');
+                    }, 60000);
+                }
                 setLoadProgress(85, 'Preparing Exam Environment...');
                 setTimeout(launchQuiz, 800);
             }
@@ -473,9 +487,13 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                     
                     self.screenVideoElement = document.createElement('video');
                     self.screenVideoElement.autoplay = true;
-                    self.screenVideoElement.style.display = 'none';
+                    self.screenVideoElement.muted = true;
+                    self.screenVideoElement.playsInline = true;
+                    // Avoid display:none so browser compositor keeps decoding screen frames
+                    self.screenVideoElement.style.cssText = 'position:fixed; top:-9999px; left:-9999px; width:320px; height:180px; opacity:0.01; pointer-events:none;';
                     self.screenVideoElement.srcObject = stream;
                     document.body.appendChild(self.screenVideoElement);
+                    self.screenVideoElement.play().catch(function() {});
 
                     self.screenCanvasElement = document.createElement('canvas');
                     self.screenCanvasElement.style.display = 'none';
@@ -1999,7 +2017,11 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
         },
 
         takeScreenSnapshot: function(eventType) {
-            if (!this.screenVideoElement || !this.screenStream) return;
+            var video = document.getElementById('netrago-hud-screen-video');
+            if (!video || video.readyState < 2 || video.videoWidth === 0) {
+                video = this.screenVideoElement;
+            }
+            if (!video || !this.screenStream || video.readyState < 2 || video.videoWidth === 0) return;
             
             if (!this.screenCanvasElement) {
                 this.screenCanvasElement = document.createElement('canvas');
@@ -2007,19 +2029,16 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 document.body.appendChild(this.screenCanvasElement);
             }
             
-            var video = this.screenVideoElement;
             var canvas = this.screenCanvasElement;
-            
-            if (video.videoWidth === 0 || video.videoHeight === 0) return;
-            
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
+            // Scale down Retina/4K screen captures to max 1280px width so payload stays well under 2MB
+            var scale = Math.min(1, 1280 / video.videoWidth);
+            canvas.width = Math.round(video.videoWidth * scale);
+            canvas.height = Math.round(video.videoHeight * scale);
             
             var ctx = canvas.getContext('2d', { willReadFrequently: true });
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             
-            // Further reduce quality for screen captures to avoid massive payload sizes
-            var dataUrl = canvas.toDataURL('image/jpeg', 0.3);
+            var dataUrl = canvas.toDataURL('image/jpeg', 0.35);
             this.logEvent(eventType + '_screen', dataUrl);
         },
 
