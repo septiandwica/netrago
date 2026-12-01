@@ -130,7 +130,7 @@
                 </div>
             </div>
 
-            <button id="nf-btn-start-setup" type="button" class="netrago-btn" disabled style="margin-top:16px;" onclick="this.disabled=true; var l=document.getElementById('nf-step-loading'), s1=document.getElementById('nf-step-1'); if(l){l.classList.remove('active');} if(s1){s1.classList.add('active');} if(window.netragoProctorInstance && window.netragoProctorInstance.bindPreflightEvents){window.netragoProctorInstance.bindPreflightEvents();} document.dispatchEvent(new Event('netrago_start_clicked'));"><i class="fa fa-spinner fa-spin"></i> Loading AI Models...</button>
+            <button id="nf-btn-start-setup" type="button" class="netrago-btn" disabled style="margin-top:16px;" onclick="this.disabled=true; var l=document.getElementById('nf-step-loading'), s1=document.getElementById('nf-step-1'); if(l){l.classList.remove('active'); l.style.display='none';} if(s1){s1.classList.add('active'); s1.style.display='block';} if(window.netragoProctorInstance && window.netragoProctorInstance.bindPreflightEvents){window.netragoProctorInstance.bindPreflightEvents();} document.dispatchEvent(new Event('netrago_start_clicked'));"><i class="fa fa-spinner fa-spin"></i> Checking PC &amp; Network...</button>
         </div>
         
         <!-- KYC Video Container -->
@@ -359,6 +359,7 @@
         'nf-step-warning': 5
     };
 
+    var lastActiveNum = -1;
     function syncWizardStepper() {
         var stepper = document.getElementById('netrago-wizard-stepper');
         if (!stepper) return;
@@ -366,7 +367,10 @@
         var loadingEl = document.getElementById('nf-step-loading');
         var isLoading = loadingEl && loadingEl.classList.contains('active') && loadingEl.style.display !== 'none';
         if (isLoading) {
-            stepper.style.display = 'none';
+            if (lastActiveNum !== 0) {
+                lastActiveNum = 0;
+                stepper.style.display = 'none';
+            }
             return;
         }
 
@@ -378,7 +382,8 @@
             }
         });
 
-        if (activeNum === 0) return;
+        if (activeNum === 0 || activeNum === lastActiveNum) return;
+        lastActiveNum = activeNum;
         stepper.style.display = 'flex';
 
         var steps = stepper.querySelectorAll('.nf-wiz-step');
@@ -405,33 +410,74 @@
         });
     }
 
-    var container = document.getElementById('netrago-preflight-container');
-    if (container && window.MutationObserver) {
-        var observer = new MutationObserver(syncWizardStepper);
-        observer.observe(container, { attributes: true, subtree: true, attributeFilter: ['class', 'style'] });
-    }
+    window.netragoSyncStepper = syncWizardStepper;
+    setInterval(syncWizardStepper, 250);
     document.addEventListener('DOMContentLoaded', syncWizardStepper);
 
-    // Failsafe: if cached AMD script updates #nf-loading-text to "Environment Ready" or models finish loading, unlock 100%
+    // Immediate PC Health & Network Latency Check on page open (no 3s wait, works even if AMD JS is still loading)
+    function runImmediateHealthAndPing() {
+        var cores = navigator.hardwareConcurrency || 4;
+        var ram = navigator.deviceMemory ? (navigator.deviceMemory + 'GB') : '';
+        var specLabel = cores + 'C' + (ram ? ('/' + ram) : '');
+        var pfDot = document.getElementById('nf-health-dot');
+        var pfText = document.getElementById('nf-health-text');
+        if (pfDot) pfDot.style.background = cores <= 2 ? '#f59e0b' : '#22c55e';
+        if (pfText) {
+            pfText.innerText = (cores <= 2 ? 'Moderate (' : 'Healthy (') + specLabel + ')';
+            pfText.style.color = cores <= 2 ? '#92400e' : '#166534';
+        }
+
+        var pingTarget = (window.M && M.cfg && M.cfg.wwwroot) ? (M.cfg.wwwroot + '/local/netrago/styles.css') : window.location.href;
+        var t0 = performance.now();
+        fetch(pingTarget, { method: 'HEAD', cache: 'no-store' })
+            .then(function() {
+                var ms = Math.round(performance.now() - t0);
+                var q = ms < 120 ? 'Good' : (ms < 300 ? 'Fair' : 'High');
+                var col = ms < 120 ? '#166534' : (ms < 300 ? '#92400e' : '#991b1b');
+                var pfLat = document.getElementById('nf-latency-text');
+                if (pfLat) {
+                    pfLat.innerText = ms + ' ms (' + q + ')';
+                    pfLat.style.color = col;
+                }
+            })
+            .catch(function() {
+                var pfLat = document.getElementById('nf-latency-text');
+                if (pfLat) {
+                    pfLat.innerText = 'Checking...';
+                }
+            });
+    }
+    runImmediateHealthAndPing();
+
+    // Progress & Failsafe: ensure PC Check -> Signal Check -> AI Models -> 100% Start Setup
+    var entryTick = 0;
     var entryCheckId = setInterval(function() {
+        entryTick++;
         var loadingStep = document.getElementById('nf-step-loading');
-        if (!loadingStep || !loadingStep.classList.contains('active')) {
+        if (!loadingStep || (!loadingStep.classList.contains('active') && loadingStep.style.display === 'none')) {
             clearInterval(entryCheckId);
             return;
         }
+        var bar = document.getElementById('nf-entry-load-bar');
+        var pctEl = document.getElementById('nf-entry-load-pct');
+        var statusEl = document.getElementById('nf-entry-load-status');
+        var spinner = document.getElementById('nf-loading-spinner');
+        var btn = document.getElementById('nf-btn-start-setup');
+
         var loadText = document.getElementById('nf-loading-text');
         var isReadyText = loadText && loadText.innerText.indexOf('Ready') !== -1;
         var modelsLoaded = (typeof faceapi !== 'undefined' && faceapi.nets && faceapi.nets.ssdMobilenetv1 && faceapi.nets.ssdMobilenetv1.isLoaded && faceapi.nets.faceLandmark68Net.isLoaded && faceapi.nets.faceRecognitionNet.isLoaded);
 
+        if (entryTick === 1 && !isReadyText && !modelsLoaded) {
+            if (bar && parseInt(bar.style.width, 10) < 30) bar.style.width = '30%';
+            if (pctEl && parseInt(pctEl.innerText, 10) < 30) pctEl.innerText = '30%';
+            if (statusEl) statusEl.innerText = 'PC Health & Network Checked · Loading AI Models...';
+        }
+
         if (isReadyText || modelsLoaded) {
-            var bar = document.getElementById('nf-entry-load-bar');
-            var pctEl = document.getElementById('nf-entry-load-pct');
-            var statusEl = document.getElementById('nf-entry-load-status');
-            var spinner = document.getElementById('nf-loading-spinner');
-            var btn = document.getElementById('nf-btn-start-setup');
             if (bar) bar.style.width = '100%';
             if (pctEl) pctEl.innerText = '100%';
-            if (statusEl) statusEl.innerText = 'AI Proctoring Models Ready!';
+            if (statusEl) statusEl.innerText = 'PC, Network & AI Models Ready!';
             if (spinner) spinner.style.display = 'none';
             if (btn && btn.disabled) {
                 btn.disabled = false;
@@ -439,6 +485,6 @@
             }
             clearInterval(entryCheckId);
         }
-    }, 400);
+    }, 350);
 })();
 </script>

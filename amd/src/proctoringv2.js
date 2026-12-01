@@ -177,7 +177,10 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                     if (e) e.preventDefault();
                     
                     var step1 = document.getElementById('nf-step-1');
-                    if (step1) step1.classList.remove('active');
+                    if (step1) {
+                        step1.classList.remove('active');
+                        step1.style.display = '';
+                    }
                     
                     if (self.config.requirekyc == 1 && !window.netragoKycCompleted) {
                         if (window.netragoKycInstance) {
