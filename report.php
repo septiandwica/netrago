@@ -8,6 +8,7 @@
  */
 
 require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/lib.php');
 
 $cmid = required_param('cmid', PARAM_INT);
 $userid = optional_param('userid', 0, PARAM_INT); // If 0, show all users
@@ -24,6 +25,10 @@ require_capability('moodle/course:manageactivities', $context);
 $action = optional_param('action', '', PARAM_ALPHA);
 if ($action == 'resetkyc' && $userid > 0) {
     require_sesskey();
+    $oldlogs = $DB->get_records('local_netrago_logs', ['userid' => $userid, 'cmid' => $cmid], '', 'id, imagedata');
+    foreach ($oldlogs as $oldlog) {
+        local_netrago_delete_snapshot_file($oldlog->imagedata ?? '');
+    }
     $DB->delete_records('local_netrago_kyc', ['userid' => $userid, 'cmid' => $cmid]);
     $DB->delete_records('local_netrago_kyc_attempts', ['userid' => $userid, 'cmid' => $cmid]);
     $DB->delete_records('local_netrago_logs', ['userid' => $userid, 'cmid' => $cmid]);
@@ -238,7 +243,7 @@ if ($userid == 0) {
         
         $log_data = [
             'time_str' => userdate($log->timecreated, '%H:%M'),
-            'imagedata' => $log->imagedata,
+            'imagedata' => local_netrago_resolve_snapshot_url($log->imagedata, $log->id, false),
             'is_susp' => $is_suspicious_event ? 'suspicious' : '',
             'event_raw' => s($log->eventtype),
             'event_clean' => s(ucwords(str_replace('_', ' ', $log->eventtype)))

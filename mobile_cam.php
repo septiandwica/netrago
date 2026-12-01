@@ -537,6 +537,16 @@ $ajax_url = (new moodle_url('/local/netrago/ajax_mobile.php'))->out(false);
                 aiBusy = false;
             }
 
+            function encodeSnapshot(cnv, quality) {
+                try {
+                    var webp = cnv.toDataURL('image/webp', quality);
+                    if (webp && webp.indexOf('data:image/webp') === 0) {
+                        return webp;
+                    }
+                } catch (e) {}
+                return cnv.toDataURL('image/jpeg', quality);
+            }
+
             function sendFrame(forcedAlert) {
                 if (!isLoggedIn || !currentStream || video.videoWidth === 0) return;
                 if (isUploading && !forcedAlert) return; // Prevent request pileup on slow connections
@@ -552,7 +562,7 @@ $ajax_url = (new moodle_url('/local/netrago/ajax_mobile.php'))->out(false);
 
                 var ctx = canvas.getContext('2d', { willReadFrequently: true });
                 ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                var dataUrl = canvas.toDataURL('image/jpeg', 0.40);
+                var dataUrl = encodeSnapshot(canvas, 0.40);
 
                 var darknessAlert = checkCameraDarkness(ctx);
                 var detectedAlert = forcedAlert || darknessAlert || pendingAiAlert;

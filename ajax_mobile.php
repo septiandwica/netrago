@@ -10,6 +10,7 @@
 
 define('AJAX_SCRIPT', true);
 require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/lib.php');
 
 // Release Moodle session lock immediately so 1 FPS uploads & polls never block each other.
 if (class_exists('\core\session\manager')) {
@@ -84,11 +85,12 @@ if ($action === 'upload') {
 
     // Persist periodic snapshot OR immediate alert snapshot to Moodle proctoring logs
     if (($save_log === 1 || !empty($alert_event)) && !empty($imagedata)) {
+        $evtype = !empty($alert_event) ? $alert_event : 'side_cam_snapshot';
         $log = new stdClass();
         $log->cmid        = $cmid;
         $log->userid      = $uid;
-        $log->eventtype   = !empty($alert_event) ? $alert_event : 'side_cam_snapshot';
-        $log->imagedata   = $imagedata;
+        $log->eventtype   = $evtype;
+        $log->imagedata   = local_netrago_save_snapshot_file($imagedata, $cmid, $uid, $evtype);
         $log->timecreated = $now;
         $DB->insert_record('local_netrago_logs', $log);
     }

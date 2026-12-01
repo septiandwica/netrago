@@ -35,9 +35,17 @@ class cleanup_old_logs extends \core\task\scheduled_task {
         $retentiondays = ($retention === false) ? 90 : (int)$retention;
 
         if ($retentiondays > 0) {
+            require_once($CFG->dirroot . '/local/netrago/lib.php');
             $cutoff = time() - ($retentiondays * DAYSECS);
             $count = $DB->count_records_select('local_netrago_logs', 'timecreated < ?', [$cutoff]);
             if ($count > 0) {
+                $rs = $DB->get_recordset_select('local_netrago_logs', 'timecreated < ?', [$cutoff], '', 'id, imagedata');
+                foreach ($rs as $rec) {
+                    if (!empty($rec->imagedata)) {
+                        local_netrago_delete_snapshot_file($rec->imagedata);
+                    }
+                }
+                $rs->close();
                 $DB->delete_records_select('local_netrago_logs', 'timecreated < ?', [$cutoff]);
                 mtrace("NetraGo Cleanup: Deleted {$count} proctoring log/snapshot records older than {$retentiondays} days.");
             } else {

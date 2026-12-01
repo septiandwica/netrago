@@ -505,3 +505,125 @@ function local_netrago_extend_settings_navigation(settings_navigation $settingsn
         }
     }
 }
+
+/**
+ * Secret key for signing snapshot image URLs consumed by PJJ Portal.
+ *
+ * @return string
+ */
+function local_netrago_snapshot_secret() {
+    global $CFG;
+    $apiToken = get_config('local_netrago', 'api_token');
+    if (!empty($apiToken)) {
+        return hash('sha256', 'netrago_snap_' . $apiToken);
+    }
+    return !empty($CFG->passwordsaltmain) ? $CFG->passwordsaltmain : 'netrago_snapshot_secret_2026';
+}
+
+/**
+ * Saves a base64 data URI snapshot (WebP/JPEG/PNG) as a binary file under dataroot
+ * and returns a lightweight 'file:...' reference for the database.
+ *
+ * @param string $imagedata
+ * @param int $cmid
+ * @param int $userid
+ * @param string $prefix
+ * @return string
+ */
+function local_netrago_save_snapshot_file($imagedata, $cmid, $userid, $prefix = 'snap') {
+    global $CFG;
+
+    if (empty($imagedata) || strpos($imagedata, 'file:') === 0) {
+        return $imagedata;
+    }
+
+    if (!preg_match('/^data:image\/(webp|jpeg|jpg|png);base64,(.+)$/i', $imagedata, $matches)) {
+        return $imagedata;
+    }
+
+    $ext = strtolower($matches[1]);
+    if ($ext === 'jpeg') {
+        $ext = 'jpg';
+    }
+
+    $binary = base64_decode($matches[2], true);
+    if ($binary === false || $binary === '') {
+        return $imagedata;
+    }
+
+    $cmid = max(0, (int)$cmid);
+    $userid = max(0, (int)$userid);
+    $safePrefix = preg_replace('/[^a-zA-Z0-9_-]/', '', $prefix) ?: 'snap';
+
+    $basedir = $CFG->dataroot . '/netrago_snapshots/' . $cmid . '/' . $userid;
+    if (!is_dir($basedir)) {
+        @mkdir($basedir, 0775, true);
+    }
+    if (!is_dir($basedir)) {
+        return $imagedata;
+    }
+
+    $filename = $safePrefix . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+    $fullpath = $basedir . '/' . $filename;
+
+    if (@file_put_contents($fullpath, $binary, LOCK_EX) === false) {
+        return $imagedata;
+    }
+
+    return 'file:' . $cmid . '/' . $userid . '/' . $filename;
+}
+
+/**
+ * Deletes a stored snapshot file from dataroot if it uses the 'file:' reference format.
+ *
+ * @param string $imagedata
+ * @return void
+ */
+function local_netrago_delete_snapshot_file($imagedata) {
+    global $CFG;
+    if (empty($imagedata) || strpos($imagedata, 'file:') !== 0) {
+        return;
+    }
+
+    $relpath = substr($imagedata, 5);
+    if (strpos($relpath, '..') !== false || !preg_match('/^[0-9]+\/[0-9]+\/[a-zA-Z0-9_.-]+$/', $relpath)) {
+        return;
+    }
+
+    $fullpath = $CFG->dataroot . '/netrago_snapshots/' . $relpath;
+    if (is_file($fullpath)) {
+        @unlink($fullpath);
+    }
+}
+
+/**
+ * Resolves a stored snapshot reference ('file:...' or legacy 'data:image/...')
+ * into a URL suitable for <img> rendering.
+ *
+ * @param string $imagedata
+ * @param int $logid
+ * @param bool $withToken
+ * @return string
+ */
+function local_netrago_resolve_snapshot_url($imagedata, $logid = 0, $withToken = false) {
+    if (empty($imagedata)) {
+        return '';
+    }
+    if (strpos($imagedata, 'file:') !== 0) {
+        return $imagedata; // Legacy base64 data URI
+    }
+    $logid = (int)$logid;
+    if ($logid <= 0) {
+        return '';
+    }
+
+    $params = ['id' => $logid];
+    if ($withToken) {
+        $exp = time() + 7200; // 2 hours
+        $sig = hash_hmac('sha256', $logid . ':' . $exp, local_netrago_snapshot_secret());
+        $params['exp'] = $exp;
+        $params['sig'] = $sig;
+    }
+
+    return (new moodle_url('/local/netrago/snapshot.php', $params))->out(false);
+}

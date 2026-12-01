@@ -17,7 +17,7 @@ if ($hassiteconfig) {
     $info_html = '<div style="background-color: #f8f9fa; padding: 15px; border-left: 5px solid #0052cc; border-radius: 4px; margin-bottom: 20px;">
         <h4 style="margin-top: 0; color: #0052cc;">NetraGo Proctoring System</h4>
         <p style="margin-bottom: 5px;">&copy; ' . date('Y') . ' Self-hosted and maintained by <strong><a href="https://samastanuswantara.com" target="_blank">Tateta</a></strong>.</p>
-        <p style="margin-bottom: 0;"><strong>Exclusive for President University</strong> (PRESOLA).</p>
+        <p style="margin-bottom: 0;"><strong>Exclusive for President University</strong> (PresUniv World Campus).</p>
     </div>';
     
     $settings->add(new admin_setting_heading(

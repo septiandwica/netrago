@@ -1,6 +1,6 @@
 # NetraGo AI Proctoring System - Comprehensive Guide
 
-Welcome to the **NetraGo AI Proctoring System**, an advanced security module integrated into **PRESOLA (President Online Learning Academy)**. NetraGo ensures academic integrity during online assessments through AI-powered face tracking, audio monitoring, and strict browser lockdown mechanisms.
+Welcome to the **NetraGo AI Proctoring System**, an advanced security module integrated into **PresUniv World Campus**. NetraGo ensures academic integrity during online assessments through AI-powered face tracking, audio monitoring, and strict browser lockdown mechanisms.
 
 This guide provides full details on how the system works for both **Students** taking the exam and **Teachers** configuring the rules.
 

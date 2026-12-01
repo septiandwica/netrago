@@ -1772,13 +1772,27 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                         st.multiFaceStreak = 0;
                         st.gazeAwayStreak = 0;
 
+                        var isLowLight = false;
+                        try {
+                            var lumaData = offCtx.getImageData(0, 0, offCanvas.width, offCanvas.height).data;
+                            var lumaSum = 0;
+                            var lumaCount = 0;
+                            for (var li = 0; li < lumaData.length; li += 32) {
+                                lumaSum += (0.299 * lumaData[li] + 0.587 * lumaData[li + 1] + 0.114 * lumaData[li + 2]);
+                                lumaCount++;
+                            }
+                            if ((lumaSum / Math.max(1, lumaCount)) < 42) {
+                                isLowLight = true;
+                            }
+                        } catch (le) {}
+
                         if (st.noFaceStreak >= 5) {
-                            setHudStatus('ALERT: NO FACE', 'No Face Detected', '#ef4444', '#ef4444');
+                            setHudStatus('ALERT: NO FACE', isLowLight ? 'Low Lighting — Turn on Light' : 'No Face Detected', '#ef4444', '#ef4444');
                             self.playAlertChime(true);
-                            self.handleViolation('Face not found in camera frame.');
+                            self.handleViolation(isLowLight ? 'Face not found in camera frame (low lighting).' : 'Face not found in camera frame.');
                             st.noFaceStreak = 2; // Keep alert active without instant double-spam
                         } else if (st.noFaceStreak >= 2) {
-                            setHudStatus('WARNING: ABSENT', 'Position Face in Frame', '#f59e0b', '#f59e0b');
+                            setHudStatus('WARNING: ABSENT', isLowLight ? 'Low Lighting — Add Light' : 'Position Face in Frame', '#f59e0b', '#f59e0b');
                         }
                     } else if (detections.length > 1) {
                         st.targetBox = detections[0].detection.box;
@@ -2098,6 +2112,16 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             }
         },
 
+        encodeSnapshot: function(canvas, quality) {
+            try {
+                var webp = canvas.toDataURL('image/webp', quality);
+                if (webp && webp.indexOf('data:image/webp') === 0) {
+                    return webp;
+                }
+            } catch (e) {}
+            return canvas.toDataURL('image/jpeg', quality);
+        },
+
         takeSnapshot: async function(eventType) {
             var srcVideo = document.getElementById('netrago-hud-video');
             if (!srcVideo || srcVideo.readyState < 2 || srcVideo.videoWidth === 0) {
@@ -2116,7 +2140,7 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             var ctx = this.canvasElement.getContext('2d', { willReadFrequently: true });
             ctx.drawImage(srcVideo, 0, 0, this.canvasElement.width, this.canvasElement.height);
             
-            var dataUrl = this.canvasElement.toDataURL('image/jpeg', 0.5);
+            var dataUrl = this.encodeSnapshot(this.canvasElement, 0.45);
             
             // Perform instant AI check on this spontaneous snapshot
             if (this.modelsLoaded && this.baselineDescriptor) {
@@ -2161,7 +2185,7 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             var ctx = canvas.getContext('2d', { willReadFrequently: true });
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             
-            var dataUrl = canvas.toDataURL('image/jpeg', 0.35);
+            var dataUrl = this.encodeSnapshot(canvas, 0.38);
             this.logEvent(eventType + '_screen', dataUrl);
         },
 

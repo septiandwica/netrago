@@ -16,6 +16,7 @@
 define('AJAX_SCRIPT', true);
 require_once(__DIR__ . '/../../config.php');
 require_once($CFG->libdir . '/moodlelib.php');
+require_once(__DIR__ . '/lib.php');
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -266,7 +267,7 @@ try {
                     'stream'        => $stream,
                     'is_suspicious' => $isSuspicious,
                     'has_image'     => !empty($l->imagedata),
-                    'imagedata'     => $l->imagedata, // base64 string
+                    'imagedata'     => !empty($l->imagedata) ? local_netrago_resolve_snapshot_url($l->imagedata, $l->id, true) : '',
                     'timecreated'   => (int)$l->timecreated,
                 ];
             }
@@ -328,6 +329,10 @@ try {
             $cmid   = required_param('cmid', PARAM_INT);
             $userid = required_param('userid', PARAM_INT);
 
+            $oldlogs = $DB->get_records('local_netrago_logs', ['userid' => $userid, 'cmid' => $cmid], '', 'id, imagedata');
+            foreach ($oldlogs as $oldlog) {
+                local_netrago_delete_snapshot_file($oldlog->imagedata ?? '');
+            }
             $deleted = $DB->delete_records('local_netrago_logs', ['userid' => $userid, 'cmid' => $cmid]);
             echo json_encode([
                 'success' => true,
