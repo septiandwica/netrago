@@ -48,6 +48,20 @@
     #netrago-quiz-frame {
         border: none; width: 100vw; height: 100vh; display: none;
     }
+
+    /* Unified 5-Step Wizard Stepper */
+    .nf-wiz-step { display:flex; flex-direction:column; align-items:center; gap:4px; z-index:2; min-width:52px; }
+    .nf-wiz-circle {
+        width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+        font-size:12px; font-weight:700; background:#e2e8f0; color:#64748b; border:2px solid #cbd5e1; transition:all 0.25s ease;
+    }
+    .nf-wiz-label { font-size:10px; font-weight:600; color:#64748b; transition:color 0.25s ease; }
+    .nf-wiz-line { flex:1; height:2px; background:#cbd5e1; margin:0 -4px; margin-bottom:14px; transition:background 0.25s ease; }
+    .nf-wiz-step.active .nf-wiz-circle { background:#2563eb; color:#fff; border-color:#1d4ed8; box-shadow:0 0 0 4px rgba(37,99,235,0.18); }
+    .nf-wiz-step.active .nf-wiz-label { color:#1d4ed8; font-weight:700; }
+    .nf-wiz-step.done .nf-wiz-circle { background:#16a34a; color:#fff; border-color:#15803d; }
+    .nf-wiz-step.done .nf-wiz-label { color:#15803d; }
+    .nf-wiz-line.done { background:#16a34a; }
 </style>
 
 <div id="netrago-preflight-container">
@@ -69,6 +83,34 @@
                 <i class="fa fa-signal" style="color:#64748b;"></i>
                 <strong>Latency:</strong>
                 <span id="nf-latency-text" style="font-family:monospace; font-weight:700; color:#0f172a;">-- ms</span>
+            </div>
+        </div>
+
+        <!-- Unified 5-Step Progress Stepper (Steps 1 to 5 until Start Attempt) -->
+        <div id="netrago-wizard-stepper" style="display:none; align-items:center; justify-content:space-between; margin-bottom:20px; padding:10px 10px 8px 10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px;">
+            <div class="nf-wiz-step" data-step="1">
+                <div class="nf-wiz-circle">1</div>
+                <div class="nf-wiz-label">Rules</div>
+            </div>
+            <div class="nf-wiz-line" data-line="1"></div>
+            <div class="nf-wiz-step" data-step="2">
+                <div class="nf-wiz-circle">2</div>
+                <div class="nf-wiz-label">Face Scan</div>
+            </div>
+            <div class="nf-wiz-line" data-line="2"></div>
+            <div class="nf-wiz-step" data-step="3">
+                <div class="nf-wiz-circle">3</div>
+                <div class="nf-wiz-label">ID Card</div>
+            </div>
+            <div class="nf-wiz-line" data-line="3"></div>
+            <div class="nf-wiz-step" data-step="4">
+                <div class="nf-wiz-circle">4</div>
+                <div class="nf-wiz-label">Screen</div>
+            </div>
+            <div class="nf-wiz-line" data-line="4"></div>
+            <div class="nf-wiz-step" data-step="5">
+                <div class="nf-wiz-circle">5</div>
+                <div class="nf-wiz-label">Start</div>
             </div>
         </div>
 
@@ -95,9 +137,47 @@
 
         <!-- KYC Step 1: Selfie & Active Liveness -->
         <div id="nf-step-kyc-selfie" class="netrago-step">
-            <h2>Step 1: Live Face Scan &amp; Human Validation</h2>
-            <p id="kyc-step1-subtitle">Look directly at the camera inside the oval and follow the AI liveness prompts below.</p>
-            <div id="kyc-liveness-steps" style="display:flex; justify-content:center; gap:8px; margin:12px 0 16px 0; flex-wrap:wrap;">
+            <h2>Step 2: Live Face Scan &amp; Quick Smile</h2>
+            <p id="kyc-step1-subtitle">Look directly at the camera inside the oval and give a quick smile.</p>
+
+            <!-- Cartoon Face Pose Examples -->
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; max-width:420px; margin:0 auto 14px auto;">
+                <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:10px; text-align:center;">
+                    <svg width="64" height="64" viewBox="0 0 80 80" style="margin:0 auto 4px auto; display:block;">
+                        <circle cx="40" cy="40" r="34" fill="#dcfce7" stroke="#22c55e" stroke-width="2.5"/>
+                        <!-- Cartoon Head -->
+                        <circle cx="40" cy="42" r="20" fill="#fde68a" stroke="#d97706" stroke-width="1.5"/>
+                        <!-- Hair -->
+                        <path d="M21 36 C21 20, 59 20, 59 36 C53 28, 27 28, 21 36 Z" fill="#1e293b"/>
+                        <!-- Eyes -->
+                        <circle cx="33" cy="40" r="2.5" fill="#0f172a"/>
+                        <circle cx="47" cy="40" r="2.5" fill="#0f172a"/>
+                        <!-- Smile -->
+                        <path d="M32 49 Q40 56 48 49" fill="none" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round"/>
+                        <!-- Checkmark Badge -->
+                        <circle cx="64" cy="18" r="10" fill="#16a34a"/>
+                        <path d="M59 18 L62.5 21.5 L69 14.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    <div style="font-size:11px; font-weight:700; color:#166534;">Correct: Centered &amp; Smile</div>
+                </div>
+                <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:10px; padding:10px; text-align:center;">
+                    <svg width="64" height="64" viewBox="0 0 80 80" style="margin:0 auto 4px auto; display:block;">
+                        <circle cx="40" cy="40" r="34" fill="#fee2e2" stroke="#ef4444" stroke-width="2.5"/>
+                        <!-- Cartoon Head Tilted/Dark -->
+                        <circle cx="43" cy="43" r="19" fill="#cbd5e1" stroke="#64748b" stroke-width="1.5"/>
+                        <!-- Sunglasses -->
+                        <rect x="28" y="36" width="13" height="8" rx="3" fill="#0f172a"/>
+                        <rect x="44" y="36" width="13" height="8" rx="3" fill="#0f172a"/>
+                        <line x1="41" y1="39" x2="44" y2="39" stroke="#0f172a" stroke-width="2"/>
+                        <!-- Cross Badge -->
+                        <circle cx="64" cy="18" r="10" fill="#dc2626"/>
+                        <path d="M60 14 L68 22 M68 14 L60 22" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
+                    </svg>
+                    <div style="font-size:11px; font-weight:700; color:#991b1b;">Avoid: Dark / Glasses / Side</div>
+                </div>
+            </div>
+
+            <div id="kyc-liveness-steps" style="display:flex; justify-content:center; gap:8px; margin:10px 0 14px 0; flex-wrap:wrap;">
                 <span id="liveness-pill-scan" style="font-size:12px; font-weight:600; padding:5px 12px; border-radius:20px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">1. Face Scan</span>
                 <span id="liveness-pill-smile" style="font-size:12px; font-weight:600; padding:5px 12px; border-radius:20px; background:#f1f5f9; color:#64748b; border:1px solid #e2e8f0;">2. Quick Smile</span>
             </div>
@@ -107,8 +187,25 @@
 
         <!-- KYC Step 2: ID Card -->
         <div id="nf-step-kyc-idcard" class="netrago-step">
-            <h2>Step 2: Official ID Card</h2>
+            <h2>Step 3: Official ID Card</h2>
             <p>Hold your ID Card (KTP / KTM / Student ID) inside the rectangular guide without glare.</p>
+
+            <!-- Cartoon ID Card Illustration -->
+            <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:10px; max-width:280px; margin:0 auto 14px auto; display:flex; align-items:center; gap:12px; text-align:left;">
+                <svg width="64" height="44" viewBox="0 0 80 54" style="flex-shrink:0;">
+                    <rect x="2" y="2" width="76" height="50" rx="6" fill="#ffffff" stroke="#2563eb" stroke-width="2.5"/>
+                    <rect x="8" y="10" width="22" height="28" rx="3" fill="#dbeafe" stroke="#60a5fa" stroke-width="1.5"/>
+                    <circle cx="19" cy="20" r="5" fill="#f59e0b"/>
+                    <path d="M12 34 C12 27, 26 27, 26 34" fill="#3b82f6"/>
+                    <line x1="36" y1="14" x2="70" y2="14" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+                    <line x1="36" y1="22" x2="64" y2="22" stroke="#64748b" stroke-width="2.5" stroke-linecap="round"/>
+                    <line x1="36" y1="30" x2="58" y2="30" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round"/>
+                </svg>
+                <div style="font-size:11px; color:#1e3a8a; line-height:1.4;">
+                    <strong>Example:</strong> Keep the photo on your ID card sharp, well-lit, and inside the dashed box.
+                </div>
+            </div>
+
             <p id="idcard-error" style="color:#dc3545; font-weight:bold; display:none;"></p>
             <button id="btn-idcard" class="netrago-btn"><i class="fa fa-search"></i> Capture &amp; Verify</button>
         </div>
@@ -230,3 +327,70 @@
 {{{hidden_form}}}
 
 <iframe id="netrago-quiz-frame" name="netrago-quiz-iframe" allow="camera *; microphone *; display-capture *; fullscreen *"></iframe>
+
+<script>
+(function() {
+    var stepMap = {
+        'nf-step-1': 1,
+        'nf-step-kyc-selfie': 2,
+        'nf-step-kyc-idcard': 3,
+        'nf-step-kyc-result': 3,
+        'nf-step-2': 4,
+        'nf-step-3': 5,
+        'nf-step-warning': 5
+    };
+
+    function syncWizardStepper() {
+        var stepper = document.getElementById('netrago-wizard-stepper');
+        if (!stepper) return;
+
+        var loadingEl = document.getElementById('nf-step-loading');
+        var isLoading = loadingEl && loadingEl.classList.contains('active') && loadingEl.style.display !== 'none';
+        if (isLoading) {
+            stepper.style.display = 'none';
+            return;
+        }
+
+        var activeNum = 0;
+        Object.keys(stepMap).forEach(function(id) {
+            var el = document.getElementById(id);
+            if (el && (el.classList.contains('active') || el.style.display === 'block')) {
+                activeNum = stepMap[id];
+            }
+        });
+
+        if (activeNum === 0) return;
+        stepper.style.display = 'flex';
+
+        var steps = stepper.querySelectorAll('.nf-wiz-step');
+        steps.forEach(function(s) {
+            var num = parseInt(s.getAttribute('data-step'), 10);
+            s.classList.remove('active', 'done');
+            var circle = s.querySelector('.nf-wiz-circle');
+            if (num < activeNum) {
+                s.classList.add('done');
+                if (circle) circle.innerHTML = '<i class="fa fa-check"></i>';
+            } else if (num === activeNum) {
+                s.classList.add('active');
+                if (circle) circle.innerText = num;
+            } else {
+                if (circle) circle.innerText = num;
+            }
+        });
+
+        var lines = stepper.querySelectorAll('.nf-wiz-line');
+        lines.forEach(function(l) {
+            var lNum = parseInt(l.getAttribute('data-line'), 10);
+            if (lNum < activeNum) l.classList.add('done');
+            else l.classList.remove('done');
+        });
+    }
+
+    var container = document.getElementById('netrago-preflight-container');
+    if (container && window.MutationObserver) {
+        var observer = new MutationObserver(syncWizardStepper);
+        observer.observe(container, { attributes: true, subtree: true, attributeFilter: ['class', 'style'] });
+    }
+    document.addEventListener('DOMContentLoaded', syncWizardStepper);
+})();
+</script>
