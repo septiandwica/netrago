@@ -127,4 +127,19 @@ if ($hassiteconfig) {
             15 => '15 Violations',
         ]
     ));
+
+    $settings->add(new admin_setting_configselect(
+        'local_netrago/log_retention_days',
+        'Proctoring Snapshot Retention (Auto-Cleanup)',
+        'Automatically delete stored webcam, screen, and side-cam snapshots older than the selected number of days via Moodle scheduled task.',
+        90,
+        [
+            0   => 'Keep Forever (Disable Auto-Cleanup)',
+            30  => '30 Days',
+            60  => '60 Days',
+            90  => '90 Days (Recommended)',
+            180 => '180 Days',
+            365 => '365 Days',
+        ]
+    ));
 }

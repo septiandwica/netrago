@@ -59,3 +59,4 @@ $string['timestamp'] = 'Time';
 $string['eventtype'] = 'Event';
 $string['details'] = 'Details';
 $string['backtoactivity'] = 'Back to Activity';
+$string['task_cleanup_old_logs'] = 'Clean up old NetraGo proctoring snapshots and temporary files';
