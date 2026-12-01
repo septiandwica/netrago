@@ -99,6 +99,39 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
 
             this.initSystemHealthMonitor();
 
+            // If camera is not required, or if KYC isn't preloading models, unlock Start Setup smoothly
+            if (this.config.requirecamera != 1) {
+                var bar = document.getElementById('nf-entry-load-bar');
+                var pctEl = document.getElementById('nf-entry-load-pct');
+                var statusEl = document.getElementById('nf-entry-load-status');
+                var spinner = document.getElementById('nf-loading-spinner');
+                var btn = document.getElementById('nf-btn-start-setup');
+                if (bar) bar.style.width = '100%';
+                if (pctEl) pctEl.innerText = '100%';
+                if (statusEl) statusEl.innerText = 'Proctoring Environment Ready!';
+                if (spinner) spinner.style.display = 'none';
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="fa fa-play"></i> Start Setup';
+                }
+            } else if (!window.netragoKycInstance) {
+                this.preloadAiModelsOnce().then(function() {
+                    var bar = document.getElementById('nf-entry-load-bar');
+                    var pctEl = document.getElementById('nf-entry-load-pct');
+                    var statusEl = document.getElementById('nf-entry-load-status');
+                    var spinner = document.getElementById('nf-loading-spinner');
+                    var btn = document.getElementById('nf-btn-start-setup');
+                    if (bar) bar.style.width = '100%';
+                    if (pctEl) pctEl.innerText = '100%';
+                    if (statusEl) statusEl.innerText = 'AI Proctoring Models Ready!';
+                    if (spinner) spinner.style.display = 'none';
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = '<i class="fa fa-play"></i> Start Setup';
+                    }
+                });
+            }
+
             this.syncOfflineVault();
 
             this.bindSubmitListener();

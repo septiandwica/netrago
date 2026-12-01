@@ -34,30 +34,48 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             
             this.videoElement = document.getElementById('webcam');
             this.bindEvents();
+            this.preloadModels();
         },
 
         preloadModels: async function() {
+            var setEntryProgress = function(pct, msg) {
+                var bar = document.getElementById('nf-entry-load-bar');
+                var pctEl = document.getElementById('nf-entry-load-pct');
+                var statusEl = document.getElementById('nf-entry-load-status');
+                if (bar) bar.style.width = pct + '%';
+                if (pctEl) pctEl.innerText = pct + '%';
+                if (statusEl && msg) statusEl.innerText = msg;
+            };
+
             try {
+                var modelPath = M.cfg.wwwroot + '/local/netrago/models';
                 if (!window._netragoModelsPromise) {
-                    var modelPath = M.cfg.wwwroot + '/local/netrago/models';
-                    window._netragoModelsPromise = Promise.all([
-                        faceapi.nets.ssdMobilenetv1.isLoaded ? Promise.resolve() : faceapi.nets.ssdMobilenetv1.loadFromUri(modelPath),
-                        faceapi.nets.faceLandmark68Net.isLoaded ? Promise.resolve() : faceapi.nets.faceLandmark68Net.loadFromUri(modelPath),
-                        faceapi.nets.faceRecognitionNet.isLoaded ? Promise.resolve() : faceapi.nets.faceRecognitionNet.loadFromUri(modelPath)
-                    ]);
+                    window._netragoModelsPromise = (async function() {
+                        setEntryProgress(30, 'Loading Face Detection AI...');
+                        if (!faceapi.nets.ssdMobilenetv1.isLoaded) {
+                            await faceapi.nets.ssdMobilenetv1.loadFromUri(modelPath);
+                        }
+                        setEntryProgress(60, 'Loading Facial Landmark Mesh AI...');
+                        if (!faceapi.nets.faceLandmark68Net.isLoaded) {
+                            await faceapi.nets.faceLandmark68Net.loadFromUri(modelPath);
+                        }
+                        setEntryProgress(85, 'Loading Biometric Recognition AI...');
+                        if (!faceapi.nets.faceRecognitionNet.isLoaded) {
+                            await faceapi.nets.faceRecognitionNet.loadFromUri(modelPath);
+                        }
+                    })();
                 }
                 await window._netragoModelsPromise;
+                setEntryProgress(100, 'AI Proctoring Models Ready!');
                 
-                // If models loaded successfully, update text
+                // If models loaded successfully, update text & unlock Start Setup button
                 this.modelsReady = true;
                 $('#nf-loading-spinner').hide();
                 $('#nf-loading-text').html('<i class="fa fa-check-circle" style="color: #28a745;"></i> Environment Ready');
-                $('#nf-loading-desc').text('AI Models loaded successfully. Click Start Setup if you haven\'t already.');
-                
-                if (window.netragoKycCompleted || !this.config.requirecamera) {
-                    $('#nf-loading-spinner').hide();
-                }
+                $('#nf-loading-desc').text('All AI models loaded successfully. Click Start Setup to begin.');
+                $('#nf-btn-start-setup').prop('disabled', false).html('<i class="fa fa-play"></i> Start Setup');
             } catch (err) {
+                setEntryProgress(0, 'Failed to load AI models');
                 $('#nf-loading-text').text('Failed to load AI models. Please check your connection.');
                 console.error(err);
                 notification.alert('NetraGo Error', 'Failed to load AI models. Please ensure your internet connection is stable.', 'OK');
