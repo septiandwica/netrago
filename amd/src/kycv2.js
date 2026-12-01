@@ -34,9 +34,6 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             
             this.videoElement = document.getElementById('webcam');
             this.bindEvents();
-            
-            // Preload models in the background immediately when page loads
-            this.preloadModels();
         },
 
         preloadModels: async function() {
@@ -69,6 +66,9 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
 
         startCamera: function() {
             var self = this;
+            if (!self.modelsReady) {
+                self.preloadModels();
+            }
             var needAudio = (self.config && self.config.requireaudio == 1);
             var constraints = {
                 video: { width: { ideal: 640 }, height: { ideal: 480 } },

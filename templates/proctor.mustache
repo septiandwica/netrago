@@ -116,10 +116,12 @@
 
         <!-- Loading Step -->
         <div id="nf-step-loading" class="netrago-step active">
-            <div class="netrago-spinner" id="nf-loading-spinner"></div>
-            <h2 id="nf-loading-text">Initializing Session...</h2>
-            <p id="nf-loading-desc">Please wait while we prepare your proctoring environment.</p>
-            <button id="nf-btn-start-setup" class="netrago-btn" style="margin-top:20px;" onclick="this.disabled=true; this.innerHTML='<i class=\'fa fa-spinner fa-spin\'></i> Starting camera...'; document.dispatchEvent(new Event('netrago_start_clicked'));"><i class="fa fa-play"></i> Start Setup</button>
+            <div style="width:56px; height:56px; border-radius:50%; background:#eff6ff; color:#2563eb; display:inline-flex; align-items:center; justify-content:center; font-size:24px; margin-bottom:12px;">
+                <i class="fa fa-shield"></i>
+            </div>
+            <h2 id="nf-loading-text">Proctoring Ready</h2>
+            <p id="nf-loading-desc">Click Start Setup to review the exam rules and prepare your devices.</p>
+            <button id="nf-btn-start-setup" class="netrago-btn" style="margin-top:16px;" onclick="this.disabled=true; this.innerHTML='<i class=\'fa fa-spinner fa-spin\'></i> Opening...'; document.dispatchEvent(new Event('netrago_start_clicked'));"><i class="fa fa-play"></i> Start Setup</button>
         </div>
         
         <!-- KYC Video Container -->
@@ -314,12 +316,20 @@
             <button type="button" id="nf-btn-start-attempt" class="netrago-btn" disabled style="position:relative; z-index:999999; pointer-events:auto;" onclick="if(this.disabled) return; if(window.netragoProctorInstance && window.netragoProctorInstance.config && window.netragoProctorInstance.config.requirefullscreen == 1) window.netragoProctorInstance.requestFullscreenDirect(); document.getElementById('nf-step-3').style.display='none'; document.getElementById('nf-step-warning').style.display='block'; if(window.netragoProctorInstance) window.netragoProctorInstance.startProctoringAndUnlock();">Start attempt</button>
         </div>
 
-        <!-- Warning Step (Shown briefly before attempt starts) -->
+        <!-- Warning & AI Model Loading Step (Shown when user clicks Start Attempt) -->
         <div id="nf-step-warning" class="netrago-step">
             <h2 class="text-danger">Attention!</h2>
-            <p style="font-size: 18px; font-weight: bold;">Do NOT disable your camera or screen during your test as this may affect your test results.</p>
-            <div class="netrago-spinner" style="margin-top: 30px;"></div>
-            <p>Starting quiz...</p>
+            <p style="font-size: 16px; font-weight: bold;">Do NOT disable your camera or screen during your test as this may affect your test results.</p>
+            <div style="max-width:380px; margin:24px auto 10px auto; text-align:left;">
+                <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700; color:#1e293b; margin-bottom:6px;">
+                    <span id="nf-ai-load-status">Loading AI Proctoring Models...</span>
+                    <span id="nf-ai-load-pct" style="font-family:monospace; color:#2563eb;">15%</span>
+                </div>
+                <div style="width:100%; height:10px; background:#e2e8f0; border-radius:999px; overflow:hidden;">
+                    <div id="nf-ai-load-bar" style="width:15%; height:100%; background:linear-gradient(90deg, #2563eb, #38bdf8); border-radius:999px; transition:width 0.35s ease;"></div>
+                </div>
+            </div>
+            <p style="font-size:12px; color:#64748b;">Please wait while AI proctoring initializes...</p>
         </div>
     </div>
 </div>

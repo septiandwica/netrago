@@ -99,14 +99,6 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
 
             this.initSystemHealthMonitor();
 
-            // Preload AI models ONCE at initial page load (never re-load during exam)
-            if (this.config.requirecamera == 1) {
-                this.preloadAiModelsOnce();
-                if (this.config.allow_object_detection != 0) {
-                    this.initObjectDetector();
-                }
-            }
-
             this.syncOfflineVault();
 
             this.bindSubmitListener();
@@ -331,6 +323,28 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             var self = this;
             if (this._startAttemptFired) return;
             this._startAttemptFired = true;
+
+            var setLoadProgress = function(pct, text) {
+                var bar = document.getElementById('nf-ai-load-bar');
+                var pctEl = document.getElementById('nf-ai-load-pct');
+                var statusEl = document.getElementById('nf-ai-load-status');
+                if (bar) bar.style.width = pct + '%';
+                if (pctEl) pctEl.innerText = pct + '%';
+                if (statusEl && text) statusEl.innerText = text;
+            };
+
+            var launchQuiz = function() {
+                setLoadProgress(100, 'AI Proctoring Ready! Launching Quiz...');
+                var startForm = document.getElementById('nf-hidden-start-form');
+                if (startForm) {
+                    startForm.submit();
+                } else {
+                    document.getElementById('netrago-quiz-frame').src = self.config.attempt_url;
+                }
+                setTimeout(function() {
+                    self.unlockPage();
+                }, 900);
+            };
             
             if (this.config.requirecamera == 1 && this.stream) {
                 this.canvasElement = document.createElement('canvas');
@@ -339,47 +353,41 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 this.canvasElement.style.display = 'none';
                 document.body.appendChild(this.canvasElement);
 
-                // Reuse already-loaded AI models (do NOT re-download or re-parse weights!)
-                this.preloadAiModelsOnce();
+                setLoadProgress(30, 'Loading Face & Landmark AI Models...');
 
-                this.intervalId = setInterval(function() {
-                    self.takeSnapshot('snapshot');
-                }, 60000);
+                this.preloadAiModelsOnce().then(function() {
+                    setLoadProgress(75, 'Initializing Object Detection & Audio...');
 
-                if (self.config.requireaudio == 1) {
-                    self.monitorAudio();
-                }
+                    self.intervalId = setInterval(function() {
+                        self.takeSnapshot('snapshot');
+                    }, 60000);
 
-                // Start continuous real-time AI Face & 68-Landmark Tracker
-                self.startRealtimeFaceTracker();
-
-                // Start Object Detection loop (worker already preloaded in init())
-                if (self.config.allow_object_detection != 0) {
-                    if (!self.objectWorker) {
-                        self.initObjectDetector();
+                    if (self.config.requireaudio == 1) {
+                        self.monitorAudio();
                     }
-                    self.objectLoopId = setInterval(function() {
-                        self.detectObjectsLoop();
-                    }, 12000);
-                }
 
-                setTimeout(function() {
-                    self.takeSnapshot('snapshot');
-                }, 3000);
-            }
+                    // Start continuous real-time AI Face & 68-Landmark Tracker
+                    self.startRealtimeFaceTracker();
 
-            // Submit the hidden form targeting the iframe (this includes the Moodle password!)
-            var startForm = document.getElementById('nf-hidden-start-form');
-            if (startForm) {
-                startForm.submit();
+                    if (self.config.allow_object_detection != 0) {
+                        if (!self.objectWorker) {
+                            self.initObjectDetector();
+                        }
+                        self.objectLoopId = setInterval(function() {
+                            self.detectObjectsLoop();
+                        }, 12000);
+                    }
+
+                    setTimeout(function() {
+                        self.takeSnapshot('snapshot');
+                    }, 3000);
+
+                    setTimeout(launchQuiz, 450);
+                });
             } else {
-                // Fallback to direct load if form is missing
-                document.getElementById('netrago-quiz-frame').src = self.config.attempt_url;
+                setLoadProgress(85, 'Preparing Exam Environment...');
+                setTimeout(launchQuiz, 800);
             }
-            
-            setTimeout(function() {
-                self.unlockPage();
-            }, 3000); // 3 seconds warning delay
         },
 
         initScreenCapture: function() {
