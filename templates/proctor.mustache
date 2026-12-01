@@ -130,7 +130,7 @@
                 </div>
             </div>
 
-            <button id="nf-btn-start-setup" class="netrago-btn" disabled style="margin-top:16px;" onclick="this.disabled=true; this.innerHTML='<i class=\'fa fa-spinner fa-spin\'></i> Opening...'; document.dispatchEvent(new Event('netrago_start_clicked'));"><i class="fa fa-spinner fa-spin"></i> Loading AI Models...</button>
+            <button id="nf-btn-start-setup" type="button" class="netrago-btn" disabled style="margin-top:16px;" onclick="this.disabled=true; var l=document.getElementById('nf-step-loading'), s1=document.getElementById('nf-step-1'); if(l){l.classList.remove('active');} if(s1){s1.classList.add('active');} if(window.netragoProctorInstance && window.netragoProctorInstance.bindPreflightEvents){window.netragoProctorInstance.bindPreflightEvents();} document.dispatchEvent(new Event('netrago_start_clicked'));"><i class="fa fa-spinner fa-spin"></i> Loading AI Models...</button>
         </div>
         
         <!-- KYC Video Container -->
