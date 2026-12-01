@@ -193,6 +193,8 @@ if ($userid == 0) {
     }
     
     $suspicious_count = 0;
+    $camera_no_face_count = 0;
+    $camera_multi_face_count = 0;
     $camera_logs = [];
     $screen_logs = [];
     $sidecam_logs = [];
@@ -202,20 +204,35 @@ if ($userid == 0) {
         $ev_lower = strtolower($log->eventtype);
         $is_sidecam_log = (strpos($ev_lower, 'side_cam') !== false || strpos($ev_lower, 'sidecam') !== false);
         $is_screen_log = (!$is_sidecam_log && (strpos($ev_lower, 'screen') !== false || strpos($ev_lower, 'devtools') !== false || strpos($ev_lower, 'fullscreen') !== false));
+        $is_camera_log = (!$is_sidecam_log && !$is_screen_log);
 
-        if (!$is_sidecam_log && (strpos($log->eventtype, 'Face not found') !== false || strpos($log->eventtype, 'violation') !== false || strpos($log->eventtype, 'Unrecognized') !== false)) {
-            $suspicious_count++;
-        }
-        if (strpos($log->eventtype, 'tab_switch') !== false || strpos($log->eventtype, 'focus_loss') !== false || strpos($log->eventtype, 'visibility') !== false) {
+        $is_no_face = (strpos($ev_lower, 'face_not_found') !== false || strpos($ev_lower, 'face not found') !== false || strpos($ev_lower, 'no_face') !== false);
+        $is_multi_face = (strpos($ev_lower, 'multiple_faces') !== false || strpos($ev_lower, 'multiple faces') !== false);
+
+        // Count tab switches / focus loss once per incident (ignore screen_/sidecam_ mirror snapshots)
+        if ($is_camera_log && (strpos($ev_lower, 'tab_switch') !== false || strpos($ev_lower, 'focus_loss') !== false || strpos($ev_lower, 'visibility') !== false)) {
             $left_test++;
         }
         
         $is_suspicious_event = false;
-        if (strpos($log->eventtype, 'violation') !== false || strpos($ev_lower, 'not found') !== false || strpos($ev_lower, 'unrecognized') !== false || strpos($ev_lower, 'disconnected') !== false) {
+        if (strpos($ev_lower, 'violation') !== false || strpos($ev_lower, 'not found') !== false || strpos($ev_lower, 'not_found') !== false || strpos($ev_lower, 'unrecognized') !== false || strpos($ev_lower, 'disconnected') !== false || strpos($ev_lower, 'prohibited') !== false || strpos($ev_lower, 'multiple_faces') !== false || strpos($ev_lower, 'covered') !== false) {
             $is_suspicious_event = true;
-        } else if (strpos($log->eventtype, 'tab_switch') !== false || strpos($log->eventtype, 'focus_loss') !== false) {
+        } else if (strpos($ev_lower, 'tab_switch') !== false || strpos($ev_lower, 'focus_loss') !== false) {
             if ($is_screen_log || $is_sidecam_log) {
                 $is_suspicious_event = true;
+            }
+        }
+        
+        if (empty($log->imagedata)) continue;
+
+        if ($is_camera_log) {
+            if ($is_suspicious_event) {
+                $suspicious_count++;
+            }
+            if ($is_no_face) {
+                $camera_no_face_count++;
+            } else if ($is_multi_face) {
+                $camera_multi_face_count++;
             }
         }
         
@@ -227,8 +244,6 @@ if ($userid == 0) {
             'event_clean' => s(ucwords(str_replace('_', ' ', $log->eventtype)))
         ];
         
-        if (empty($log->imagedata)) continue;
-        
         if ($is_sidecam_log) {
             $sidecam_logs[] = $log_data;
         } else if ($is_screen_log) {
@@ -239,11 +254,25 @@ if ($userid == 0) {
     }
 
     $total_camera = count($camera_logs);
-    $faces_found = $total_camera - $suspicious_count;
-    $face_presence = $total_camera > 0 ? round(($faces_found / $total_camera) * 100) : 0;
+    $faces_found = max(0, $total_camera - $camera_no_face_count);
+    $face_presence = $total_camera > 0 ? max(0, min(100, round(($faces_found / $total_camera) * 100))) : 0;
+
+    $total_faces_sum = max(0, $total_camera - $camera_no_face_count - $camera_multi_face_count) + ($camera_multi_face_count * 2);
+    $avg_faces_num = $total_camera > 0 ? round($total_faces_sum / $total_camera, 2) : 0;
+    if ($total_camera === 0) {
+        $average_faces_label = 'No camera data';
+    } else if ($camera_multi_face_count > 0 && $avg_faces_num > 1.05) {
+        $average_faces_label = $avg_faces_num . ' (Multiple faces detected)';
+    } else if ($avg_faces_num >= 0.5) {
+        $average_faces_label = $avg_faces_num . ' (Single face)';
+    } else if ($avg_faces_num > 0) {
+        $average_faces_label = $avg_faces_num . ' (Intermittent face)';
+    } else {
+        $average_faces_label = '0 (No face)';
+    }
     
     $context_data['face_presence'] = $face_presence;
-    $context_data['average_faces'] = ($face_presence > 50 ? 'Single face' : 'No face');
+    $context_data['average_faces'] = $average_faces_label;
     $context_data['left_test'] = $left_test;
     $context_data['suspicious_count'] = $suspicious_count;
     
