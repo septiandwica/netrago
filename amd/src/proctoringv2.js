@@ -1298,12 +1298,15 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
 
         monitorTabSwitching: function() {
             var self = this;
+            self._pendingTabSwitchWarning = null;
             document.addEventListener("visibilitychange", function() {
                 if (!self.proctoringStarted) return;
                 if (document.visibilityState === 'hidden') {
                     if (window.isSubmitting) return; // Allow exit during submit
+                    var reason = 'Tab switching or application backgrounding detected.';
+                    self._pendingTabSwitchWarning = reason;
                     self.playAlertChime(true);
-                    self.handleViolation('Tab switching or application backgrounding detected.');
+                    self.handleViolation(reason);
                     
                     var hudPill = document.getElementById('netrago-hud-warning-pill');
                     if (hudPill) {
@@ -1321,6 +1324,13 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                             self.takeScreenSnapshot('tab_switch_snapshot');
                         }
                     }, 1000);
+                } else if (document.visibilityState === 'visible') {
+                    if (self._pendingTabSwitchWarning) {
+                        var pendingReason = self._pendingTabSwitchWarning;
+                        self._pendingTabSwitchWarning = null;
+                        self.playAlertChime(true);
+                        self.showViolationWarning(pendingReason, self.strikes, self.config.maxstrikes);
+                    }
                 }
             });
         },
@@ -1868,13 +1878,125 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             setTimeout(trackTick, 500);
         },
 
+        getViolationCategory: function(reason) {
+            if (!reason) return 'other';
+            if (reason.indexOf('Tab switching') !== -1 || reason.indexOf('quiz tab') !== -1) return 'tab_switch';
+            if (reason.indexOf('Focus lost') !== -1) return 'focus_loss';
+            if (reason.indexOf('Looking down') !== -1) return 'gaze_down';
+            if (reason.indexOf('Looking far') !== -1) return 'gaze_side';
+            if (reason.indexOf('Audio') !== -1) return 'audio_noise';
+            if (reason.indexOf('Multiple displays') !== -1) return 'multi_display';
+            if (reason.indexOf('DevTools') !== -1 || reason.indexOf('Developer tools') !== -1 || reason.indexOf('Printing shortcut') !== -1) return 'devtools';
+            if (reason.indexOf('Face not found') !== -1) return 'face_not_found';
+            if (reason.indexOf('Unrecognized face') !== -1) return 'unrecognized_face';
+            if (reason.indexOf('Multiple faces') !== -1) return 'multiple_faces';
+            if (reason.indexOf('Prohibited object') !== -1) return 'prohibited_object';
+            if (reason.indexOf('side-camera') !== -1) return 'side_cam_disconnected';
+            if (reason.indexOf('Remote desktop') !== -1) return 'remote_driver';
+            if (reason.indexOf('Remote cursor') !== -1) return 'remote_cursor';
+            return 'other';
+        },
+
+        getViolationGuidance: function(reason) {
+            if (!reason) return 'Please follow all exam proctoring rules.';
+            if (reason.indexOf('Tab switching') !== -1 || reason.indexOf('quiz tab') !== -1 || reason.indexOf('Focus lost') !== -1) {
+                return 'Please stay on the exam tab and do not switch windows or applications.';
+            }
+            if (reason.indexOf('Multiple displays') !== -1) {
+                return 'Please disconnect extra displays and keep the exam on a single screen.';
+            }
+            if (reason.indexOf('DevTools') !== -1 || reason.indexOf('Developer tools') !== -1 || reason.indexOf('Printing shortcut') !== -1) {
+                return 'Developer tools, printing, and restricted shortcuts are not allowed during the exam.';
+            }
+            if (reason.indexOf('side-camera') !== -1) {
+                return 'Please reconnect your mobile side-camera immediately.';
+            }
+            if (reason.indexOf('Audio') !== -1) {
+                return 'Please maintain a quiet environment during the exam.';
+            }
+            return 'Please keep your face centered and look at the camera immediately.';
+        },
+
+        showViolationWarning: function(reason, strikeCount, maxStrikes) {
+            var self = this;
+            var toast = document.getElementById('netrago-warning-toast');
+            if (!toast) {
+                toast = document.createElement('div');
+                toast.id = 'netrago-warning-toast';
+                toast.style.cssText = 'position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:2147483645;min-width:340px;max-width:560px;width:90%;background:rgba(15,23,42,0.97);color:#f8fafc;border:2px solid #ef4444;border-radius:14px;padding:16px 20px;box-shadow:0 20px 50px rgba(239,68,68,0.35),0 8px 24px rgba(0,0,0,0.6);font-family:system-ui,-apple-system,sans-serif;backdrop-filter:blur(10px);';
+                document.body.appendChild(toast);
+            }
+
+            var escapeHtml = function(str) {
+                return String(str || '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+            };
+
+            var badgeText = (maxStrikes > 0)
+                ? ('Strike ' + (strikeCount || 0) + ' / ' + maxStrikes)
+                : ('Logged (Monitoring Alert #' + (strikeCount || 1) + ')');
+            var guidance = this.getViolationGuidance(reason);
+
+            toast.innerHTML = ''
+                + '<div style="display:flex;align-items:flex-start;gap:14px;">'
+                + '  <div style="width:38px;height:38px;border-radius:10px;background:rgba(239,68,68,0.18);border:1px solid rgba(239,68,68,0.45);display:flex;align-items:center;justify-content:center;flex-shrink:0;color:#f87171;font-size:18px;font-weight:800;">!</div>'
+                + '  <div style="flex:1;min-width:0;">'
+                + '    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">'
+                + '      <span style="font-size:13px;font-weight:800;letter-spacing:0.6px;color:#fca5a5;text-transform:uppercase;">NetraGo Proctoring Warning</span>'
+                + '      <span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(239,68,68,0.22);color:#fecaca;border:1px solid rgba(239,68,68,0.4);">' + escapeHtml(badgeText) + '</span>'
+                + '    </div>'
+                + '    <div style="font-size:14px;font-weight:600;color:#ffffff;line-height:1.4;margin-bottom:4px;">' + escapeHtml(reason) + '</div>'
+                + '    <div style="font-size:12px;color:#cbd5e1;line-height:1.4;margin-bottom:12px;">' + escapeHtml(guidance) + '</div>'
+                + '    <div style="display:flex;justify-content:flex-end;">'
+                + '      <button type="button" id="netrago-warning-dismiss-btn" style="background:#ef4444;color:#ffffff;border:none;border-radius:8px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;">I Understand</button>'
+                + '    </div>'
+                + '  </div>'
+                + '</div>';
+
+            toast.style.display = 'block';
+
+            var dismissBtn = document.getElementById('netrago-warning-dismiss-btn');
+            if (dismissBtn) {
+                dismissBtn.onclick = function() {
+                    toast.style.display = 'none';
+                };
+            }
+
+            if (self._warningToastTimer) {
+                clearTimeout(self._warningToastTimer);
+            }
+            self._warningToastTimer = setTimeout(function() {
+                if (toast) {
+                    toast.style.display = 'none';
+                }
+            }, 15000);
+
+            var hud = document.getElementById('netrago-floating-hud');
+            if (hud) {
+                hud.style.borderColor = '#ef4444';
+                setTimeout(function() {
+                    if (hud) {
+                        hud.style.borderColor = 'rgba(255,255,255,0.18)';
+                    }
+                }, 4000);
+            }
+        },
+
         handleViolation: function(reason) {
             var self = this;
-            
+            var category = this.getViolationCategory(reason);
+            this.lastViolationByType = this.lastViolationByType || {};
+
             var now = Date.now();
-            if (this.lastViolationTime && (now - this.lastViolationTime < 14000)) {
-                return; // Debounce violations to prevent spamming
+            if (this.lastViolationByType[category] && (now - this.lastViolationByType[category] < 12000)) {
+                // Still show visual warning even if strike/DB logging for this same category is debounced
+                this.showViolationWarning(reason, this.strikes, this.config.maxstrikes);
+                return;
             }
+            this.lastViolationByType[category] = now;
             this.lastViolationTime = now;
             
             this.strikes++;
@@ -1891,20 +2013,10 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 lockoutStrikes.innerText = this.strikes;
             }
             
-            var reasonCode = 'violation_' + this.strikes;
-            if (reason.indexOf('Tab switching') !== -1 || reason.indexOf('quiz tab') !== -1) reasonCode = 'tab_switch_violation_' + this.strikes;
-            else if (reason.indexOf('Looking down') !== -1) reasonCode = 'gaze_down_violation_' + this.strikes;
-            else if (reason.indexOf('Looking far') !== -1) reasonCode = 'gaze_side_violation_' + this.strikes;
-            else if (reason.indexOf('Audio') !== -1) reasonCode = 'audio_noise_violation_' + this.strikes;
-            else if (reason.indexOf('Multiple displays') !== -1) reasonCode = 'multi_display_violation_' + this.strikes;
-            else if (reason.indexOf('DevTools') !== -1) reasonCode = 'devtools_violation_' + this.strikes;
-            else if (reason.indexOf('Face not found') !== -1) reasonCode = 'face_not_found_violation_' + this.strikes;
-            else if (reason.indexOf('Unrecognized face') !== -1) reasonCode = 'unrecognized_face_violation_' + this.strikes;
-            else if (reason.indexOf('Multiple faces') !== -1) reasonCode = 'multiple_faces_violation_' + this.strikes;
-            else if (reason.indexOf('Prohibited object') !== -1) reasonCode = 'prohibited_object_violation_' + this.strikes;
-            else if (reason.indexOf('side-camera') !== -1) reasonCode = 'side_cam_disconnected_' + this.strikes;
-            else if (reason.indexOf('Remote desktop') !== -1) reasonCode = 'remote_driver_violation_' + this.strikes;
-            else if (reason.indexOf('Remote cursor') !== -1) reasonCode = 'remote_cursor_anomaly_' + this.strikes;
+            var reasonCode = (category === 'other' ? 'violation_' : (category + '_violation_')) + this.strikes;
+            if (category === 'side_cam_disconnected' || category === 'remote_cursor_anomaly') {
+                reasonCode = category + '_' + this.strikes;
+            }
             
             this.takeSnapshot(reasonCode);
             this.takeScreenSnapshot('screen_' + reasonCode);
@@ -1967,9 +2079,11 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                     window.onbeforeunload = null;
                 }
             } else {
-                var warningText = 'WARNING: ' + reason + '<br>Please look at the camera immediately.';
+                this.showViolationWarning(reason, this.strikes, this.config.maxstrikes);
+                var guidanceText = this.getViolationGuidance(reason);
+                var warningText = 'WARNING: ' + reason + '<br>' + guidanceText;
                 if (this.config.maxstrikes > 0) {
-                    warningText = 'WARNING ' + this.strikes + '/' + this.config.maxstrikes + ': ' + reason + '<br>Please look at the camera immediately.';
+                    warningText = 'WARNING ' + this.strikes + '/' + this.config.maxstrikes + ': ' + reason + '<br>' + guidanceText;
                 }
                 notification.alert('NetraGo Warning', warningText, 'I Understand');
             }
