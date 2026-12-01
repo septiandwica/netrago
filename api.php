@@ -162,22 +162,76 @@ try {
                     }
                 }
 
+                // Latest camera, screen, and side-cam preview URLs for Live Monitoring Wall
+                $latestCameraUrl = '';
+                $latestScreenUrl = '';
+                $latestSidecamUrl = '';
+                if ($totalLogs > 0) {
+                    $camRecs = $DB->get_records_select(
+                        'local_netrago_logs',
+                        "userid = ? AND cmid = ? AND imagedata != '' AND eventtype NOT LIKE '%screen%' AND eventtype NOT LIKE '%side_cam%' AND eventtype NOT LIKE '%sidecam%' AND eventtype NOT LIKE '%devtools%' AND eventtype NOT LIKE '%fullscreen%'",
+                        [$u->id, $cmid],
+                        'timecreated DESC',
+                        'id, imagedata',
+                        0,
+                        1
+                    );
+                    if (!empty($camRecs)) {
+                        $cRec = reset($camRecs);
+                        $latestCameraUrl = local_netrago_resolve_snapshot_url($cRec->imagedata, $cRec->id, true);
+                    }
+
+                    $scrRecs = $DB->get_records_select(
+                        'local_netrago_logs',
+                        "userid = ? AND cmid = ? AND imagedata != '' AND (eventtype LIKE '%screen%' OR eventtype LIKE '%devtools%' OR eventtype LIKE '%fullscreen%') AND eventtype NOT LIKE '%side_cam%' AND eventtype NOT LIKE '%sidecam%'",
+                        [$u->id, $cmid],
+                        'timecreated DESC',
+                        'id, imagedata',
+                        0,
+                        1
+                    );
+                    if (!empty($scrRecs)) {
+                        $sRec = reset($scrRecs);
+                        $latestScreenUrl = local_netrago_resolve_snapshot_url($sRec->imagedata, $sRec->id, true);
+                    }
+                }
+                if ($sideCamConnected) {
+                    $latestSidecamUrl = local_netrago_resolve_live_sidecam_url($cmid, $u->id);
+                } else if ($totalLogs > 0) {
+                    $scRecs = $DB->get_records_select(
+                        'local_netrago_logs',
+                        "userid = ? AND cmid = ? AND imagedata != '' AND (eventtype LIKE '%side_cam%' OR eventtype LIKE '%sidecam%')",
+                        [$u->id, $cmid],
+                        'timecreated DESC',
+                        'id, imagedata',
+                        0,
+                        1
+                    );
+                    if (!empty($scRecs)) {
+                        $scRec = reset($scRecs);
+                        $latestSidecamUrl = local_netrago_resolve_snapshot_url($scRec->imagedata, $scRec->id, true);
+                    }
+                }
+
                 $candidateList[] = [
-                    'userid'           => (int)$u->id,
-                    'fullname'         => fullname($u),
-                    'nim'              => $u->idnumber ?: '-',
-                    'email'            => $u->email,
-                    'kyc_verified'     => !empty($kyc),
-                    'kyc_timeverified' => $kyc ? (int)$kyc->timeverified : null,
-                    'has_selfie'       => !empty($kyc && !empty($kyc->selfiedata)),
-                    'has_ktp'          => !empty($kyc && !empty($kyc->ktpdata)),
-                    'strikes'          => (int)$strikes,
-                    'total_logs'       => (int)$totalLogs,
-                    'is_locked'        => ($maxStrikes > 0 && $strikes >= $maxStrikes),
-                    'sidecam_connected'=> $sideCamConnected,
-                    'latest_event'     => $latestEvent ? $latestEvent->eventtype : null,
-                    'latest_event_time'=> $latestEvent ? (int)$latestEvent->timecreated : null,
-                    'quiz_attempt'     => $quizAttempt,
+                    'userid'            => (int)$u->id,
+                    'fullname'          => fullname($u),
+                    'nim'               => $u->idnumber ?: '-',
+                    'email'             => $u->email,
+                    'kyc_verified'      => !empty($kyc),
+                    'kyc_timeverified'  => $kyc ? (int)$kyc->timeverified : null,
+                    'has_selfie'        => !empty($kyc && !empty($kyc->selfiedata)),
+                    'has_ktp'           => !empty($kyc && !empty($kyc->ktpdata)),
+                    'strikes'           => (int)$strikes,
+                    'total_logs'        => (int)$totalLogs,
+                    'is_locked'         => ($maxStrikes > 0 && $strikes >= $maxStrikes),
+                    'sidecam_connected' => $sideCamConnected,
+                    'latest_camera_url' => $latestCameraUrl,
+                    'latest_screen_url' => $latestScreenUrl,
+                    'latest_sidecam_url'=> $latestSidecamUrl,
+                    'latest_event'      => $latestEvent ? $latestEvent->eventtype : null,
+                    'latest_event_time' => $latestEvent ? (int)$latestEvent->timecreated : null,
+                    'quiz_attempt'      => $quizAttempt,
                 ];
             }
 

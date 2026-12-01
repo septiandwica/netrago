@@ -627,3 +627,27 @@ function local_netrago_resolve_snapshot_url($imagedata, $logid = 0, $withToken =
 
     return (new moodle_url('/local/netrago/snapshot.php', $params))->out(false);
 }
+
+/**
+ * Generates a signed URL for the latest live mobile Side-Cam frame.
+ *
+ * @param int $cmid
+ * @param int $userid
+ * @return string
+ */
+function local_netrago_resolve_live_sidecam_url($cmid, $userid) {
+    $cmid = (int)$cmid;
+    $userid = (int)$userid;
+    if ($cmid <= 0 || $userid <= 0) {
+        return '';
+    }
+    $exp = time() + 7200;
+    $sig = hash_hmac('sha256', 'live:' . $cmid . ':' . $userid . ':' . $exp, local_netrago_snapshot_secret());
+    return (new moodle_url('/local/netrago/snapshot.php', [
+        'live_sidecam' => 1,
+        'cmid'         => $cmid,
+        'uid'          => $userid,
+        'exp'          => $exp,
+        'sig'          => $sig,
+    ]))->out(false);
+}
