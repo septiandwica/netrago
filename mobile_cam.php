@@ -303,7 +303,7 @@ $ajax_url = (new moodle_url('/local/netrago/ajax_mobile.php'))->out(false);
         </div>
     </div>
 
-    <canvas id="capture-canvas" width="480" height="270" style="display:none;"></canvas>
+    <canvas id="capture-canvas" width="320" height="180" style="display:none;"></canvas>
 
     <script>
         (function() {
@@ -334,6 +334,9 @@ $ajax_url = (new moodle_url('/local/netrago/ajax_mobile.php'))->out(false);
             var tickCount = 0;
             var framesSent = 0;
             var loopId = null;
+            var aiLoopId = null;
+            var isUploading = false;
+            var pendingAiAlert = '';
             var aiModel = null;
             var aiBusy = false;
             var noPersonStreak = 0;
@@ -410,7 +413,10 @@ $ajax_url = (new moodle_url('/local/netrago/ajax_mobile.php'))->out(false);
 
                 if (!loopId) {
                     sendFrame();
-                    loopId = setInterval(sendFrame, 5000);
+                    loopId = setInterval(sendFrame, 1000);
+                }
+                if (!aiLoopId) {
+                    aiLoopId = setInterval(runSideCamAiTick, 3500);
                 }
             }
 
@@ -419,6 +425,10 @@ $ajax_url = (new moodle_url('/local/netrago/ajax_mobile.php'))->out(false);
                 if (loopId) {
                     clearInterval(loopId);
                     loopId = null;
+                }
+                if (aiLoopId) {
+                    clearInterval(aiLoopId);
+                    aiLoopId = null;
                 }
                 if (currentStream) {
                     currentStream.getTracks().forEach(function(t) { t.stop(); });
@@ -444,11 +454,7 @@ $ajax_url = (new moodle_url('/local/netrago/ajax_mobile.php'))->out(false);
                 fetch(ajaxUrl, { method: 'POST', body: fd }).catch(function(){});
             }
 
-            // Detect brightness (covered camera) + AI person/phone detection
-            async function runSideCamDetections(ctx) {
-                var alertEvent = '';
-
-                // 1. Dark / Covered Camera Check
+            function checkCameraDarkness(ctx) {
                 var imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
                 var data = imgData.data;
                 var totalLuma = 0;
@@ -465,70 +471,75 @@ $ajax_url = (new moodle_url('/local/netrago/ajax_mobile.php'))->out(false);
                     badge.className = 'badge alert';
                     return 'side_cam_covered';
                 }
-
-                // 2. AI Object & Person Detection (COCO-SSD)
-                if (aiModel && !aiBusy) {
-                    aiBusy = true;
-                    try {
-                        var preds = await aiModel.detect(canvas);
-                        if (overlayCanvas.width !== video.clientWidth || overlayCanvas.height !== video.clientHeight) {
-                            overlayCanvas.width = video.clientWidth || 480;
-                            overlayCanvas.height = video.clientHeight || 270;
-                        }
-                        var oCtx = overlayCanvas.getContext('2d');
-                        oCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
-
-                        var sx = overlayCanvas.width / canvas.width;
-                        var sy = overlayCanvas.height / canvas.height;
-                        var personCount = 0;
-                        var forbiddenObj = null;
-
-                        for (var p = 0; p < preds.length; p++) {
-                            var pred = preds[p];
-                            if (pred.score < 0.50) continue;
-                            if (pred.class === 'person') personCount++;
-                            if (pred.class === 'cell phone' || pred.class === 'book') {
-                                forbiddenObj = pred;
-                            }
-
-                            var isRed = (pred.class === 'cell phone' || pred.class === 'book');
-                            oCtx.strokeStyle = isRed ? '#ef4444' : '#22c55e';
-                            oCtx.lineWidth = 2;
-                            oCtx.strokeRect(pred.bbox[0] * sx, pred.bbox[1] * sy, pred.bbox[2] * sx, pred.bbox[3] * sy);
-                            oCtx.fillStyle = isRed ? '#ef4444' : '#22c55e';
-                            oCtx.font = 'bold 10px sans-serif';
-                            oCtx.fillText(pred.class.toUpperCase() + ' ' + Math.round(pred.score * 100) + '%', pred.bbox[0] * sx + 3, Math.max(12, pred.bbox[1] * sy - 4));
-                        }
-
-                        if (forbiddenObj) {
-                            aiStatusEl.innerText = 'ALERT: ' + forbiddenObj.class.toUpperCase();
-                            aiStatusEl.style.color = '#ef4444';
-                            badge.className = 'badge alert';
-                            alertEvent = 'side_cam_prohibited_object';
-                        } else if (personCount === 0) {
-                            noPersonStreak++;
-                            if (noPersonStreak >= 3) {
-                                aiStatusEl.innerText = 'ALERT: No Person';
-                                aiStatusEl.style.color = '#f59e0b';
-                                alertEvent = 'side_cam_no_person';
-                            }
-                        } else {
-                            noPersonStreak = 0;
-                            aiStatusEl.innerText = 'AI Verified (' + personCount + ' Person)';
-                            aiStatusEl.style.color = '#4ade80';
-                            badge.className = 'badge live';
-                        }
-                    } catch (e) {}
-                    aiBusy = false;
-                } else if (!aiModel && typeof cocoSsd !== 'undefined') {
-                    loadAiModelOnce();
-                }
-
-                return alertEvent;
+                return '';
             }
 
-            async function sendFrame(forcedAlert) {
+            // Asynchronous AI person/phone detection (runs independently so it never blocks 1 FPS upload)
+            async function runSideCamAiTick() {
+                if (!isLoggedIn || !currentStream || !isLandscape || video.videoWidth === 0) return;
+                if (!aiModel) {
+                    if (typeof cocoSsd !== 'undefined') loadAiModelOnce();
+                    return;
+                }
+                if (aiBusy) return;
+
+                aiBusy = true;
+                try {
+                    var preds = await aiModel.detect(canvas);
+                    if (overlayCanvas.width !== video.clientWidth || overlayCanvas.height !== video.clientHeight) {
+                        overlayCanvas.width = video.clientWidth || 480;
+                        overlayCanvas.height = video.clientHeight || 270;
+                    }
+                    var oCtx = overlayCanvas.getContext('2d');
+                    oCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+
+                    var sx = overlayCanvas.width / canvas.width;
+                    var sy = overlayCanvas.height / canvas.height;
+                    var personCount = 0;
+                    var forbiddenObj = null;
+
+                    for (var p = 0; p < preds.length; p++) {
+                        var pred = preds[p];
+                        if (pred.score < 0.50) continue;
+                        if (pred.class === 'person') personCount++;
+                        if (pred.class === 'cell phone' || pred.class === 'book') {
+                            forbiddenObj = pred;
+                        }
+
+                        var isRed = (pred.class === 'cell phone' || pred.class === 'book');
+                        oCtx.strokeStyle = isRed ? '#ef4444' : '#22c55e';
+                        oCtx.lineWidth = 2;
+                        oCtx.strokeRect(pred.bbox[0] * sx, pred.bbox[1] * sy, pred.bbox[2] * sx, pred.bbox[3] * sy);
+                        oCtx.fillStyle = isRed ? '#ef4444' : '#22c55e';
+                        oCtx.font = 'bold 10px sans-serif';
+                        oCtx.fillText(pred.class.toUpperCase() + ' ' + Math.round(pred.score * 100) + '%', pred.bbox[0] * sx + 3, Math.max(12, pred.bbox[1] * sy - 4));
+                    }
+
+                    if (forbiddenObj) {
+                        aiStatusEl.innerText = 'ALERT: ' + forbiddenObj.class.toUpperCase();
+                        aiStatusEl.style.color = '#ef4444';
+                        badge.className = 'badge alert';
+                        pendingAiAlert = 'side_cam_prohibited_object';
+                    } else if (personCount === 0) {
+                        noPersonStreak++;
+                        if (noPersonStreak >= 3) {
+                            aiStatusEl.innerText = 'ALERT: No Person';
+                            aiStatusEl.style.color = '#f59e0b';
+                            pendingAiAlert = 'side_cam_no_person';
+                        }
+                    } else {
+                        noPersonStreak = 0;
+                        aiStatusEl.innerText = 'AI Verified (' + personCount + ' Person)';
+                        aiStatusEl.style.color = '#4ade80';
+                        badge.className = 'badge live';
+                    }
+                } catch (e) {}
+                aiBusy = false;
+            }
+
+            function sendFrame(forcedAlert) {
                 if (!isLoggedIn || !currentStream || video.videoWidth === 0) return;
+                if (isUploading && !forcedAlert) return; // Prevent request pileup on slow connections
                 if (!isLandscape && !forcedAlert) {
                     syncStatus.innerText = 'Paused (Rotate to Landscape)';
                     syncStatus.style.color = '#fbbf24';
@@ -536,13 +547,16 @@ $ajax_url = (new moodle_url('/local/netrago/ajax_mobile.php'))->out(false);
                 }
 
                 tickCount++;
-                var saveLog = (tickCount % 6 === 1 || forcedAlert) ? 1 : 0;
+                // Keep persistent DB snapshot log at ~30s intervals (or immediately on alert)
+                var saveLog = (tickCount % 30 === 1 || forcedAlert) ? 1 : 0;
 
                 var ctx = canvas.getContext('2d', { willReadFrequently: true });
                 ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                var dataUrl = canvas.toDataURL('image/jpeg', 0.38);
+                var dataUrl = canvas.toDataURL('image/jpeg', 0.40);
 
-                var detectedAlert = forcedAlert || await runSideCamDetections(ctx);
+                var darknessAlert = checkCameraDarkness(ctx);
+                var detectedAlert = forcedAlert || darknessAlert || pendingAiAlert;
+                pendingAiAlert = '';
 
                 var formData = new FormData();
                 formData.append('action', 'upload');
@@ -556,6 +570,7 @@ $ajax_url = (new moodle_url('/local/netrago/ajax_mobile.php'))->out(false);
                     formData.append('alertevent', detectedAlert);
                 }
 
+                isUploading = true;
                 fetch(ajaxUrl, {
                     method: 'POST',
                     body: formData
@@ -568,6 +583,10 @@ $ajax_url = (new moodle_url('/local/netrago/ajax_mobile.php'))->out(false);
                         if (loopId) {
                             clearInterval(loopId);
                             loopId = null;
+                        }
+                        if (aiLoopId) {
+                            clearInterval(aiLoopId);
+                            aiLoopId = null;
                         }
                         if (currentStream) {
                             currentStream.getTracks().forEach(function(t) { t.stop(); });
@@ -595,6 +614,8 @@ $ajax_url = (new moodle_url('/local/netrago/ajax_mobile.php'))->out(false);
                 }).catch(function() {
                     syncStatus.innerText = 'Reconnecting...';
                     syncStatus.style.color = '#fbbf24';
+                }).finally(function() {
+                    isUploading = false;
                 });
             }
 

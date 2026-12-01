@@ -890,9 +890,12 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
 
             self.mobileSideCamConnected = false;
             self.mobileSideCamWasPaired = false;
+            self._isPollingSideCam = false;
+            self._lastSideCamSrc = '';
 
             setInterval(function() {
-                if (window.isSubmitting) return;
+                if (window.isSubmitting || self._isPollingSideCam) return;
+                self._isPollingSideCam = true;
                 fetch(self.config.mobile_status_url)
                     .then(function(res) { return res.json(); })
                     .then(function(data) {
@@ -941,7 +944,10 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                         }
                         if (sideImg && sidePh) {
                             if (isConn && data.latest_frame) {
-                                sideImg.src = data.latest_frame;
+                                if (self._lastSideCamSrc !== data.latest_frame) {
+                                    sideImg.src = data.latest_frame;
+                                    self._lastSideCamSrc = data.latest_frame;
+                                }
                                 sideImg.style.display = 'block';
                                 sidePh.style.display = 'none';
                                 if (cam2Lbl) cam2Lbl.style.color = '#4ade80';
@@ -963,8 +969,11 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                             }
                         }
                     })
-                    .catch(function() {});
-            }, 5000);
+                    .catch(function() {})
+                    .finally(function() {
+                        self._isPollingSideCam = false;
+                    });
+            }, 1000);
         },
 
         blockKeyboardShortcuts: function() {

@@ -11,6 +11,11 @@
 define('AJAX_SCRIPT', true);
 require_once(__DIR__ . '/../../config.php');
 
+// Release Moodle session lock immediately so 1 FPS uploads & polls never block each other.
+if (class_exists('\core\session\manager')) {
+    \core\session\manager::write_close();
+}
+
 $action = required_param('action', PARAM_ALPHA);
 $cmid   = required_param('cmid', PARAM_INT);
 $uid    = required_param('uid', PARAM_INT);
