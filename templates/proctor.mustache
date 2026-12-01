@@ -411,5 +411,34 @@
         observer.observe(container, { attributes: true, subtree: true, attributeFilter: ['class', 'style'] });
     }
     document.addEventListener('DOMContentLoaded', syncWizardStepper);
+
+    // Failsafe: if cached AMD script updates #nf-loading-text to "Environment Ready" or models finish loading, unlock 100%
+    var entryCheckId = setInterval(function() {
+        var loadingStep = document.getElementById('nf-step-loading');
+        if (!loadingStep || !loadingStep.classList.contains('active')) {
+            clearInterval(entryCheckId);
+            return;
+        }
+        var loadText = document.getElementById('nf-loading-text');
+        var isReadyText = loadText && loadText.innerText.indexOf('Ready') !== -1;
+        var modelsLoaded = (typeof faceapi !== 'undefined' && faceapi.nets && faceapi.nets.ssdMobilenetv1 && faceapi.nets.ssdMobilenetv1.isLoaded && faceapi.nets.faceLandmark68Net.isLoaded && faceapi.nets.faceRecognitionNet.isLoaded);
+
+        if (isReadyText || modelsLoaded) {
+            var bar = document.getElementById('nf-entry-load-bar');
+            var pctEl = document.getElementById('nf-entry-load-pct');
+            var statusEl = document.getElementById('nf-entry-load-status');
+            var spinner = document.getElementById('nf-loading-spinner');
+            var btn = document.getElementById('nf-btn-start-setup');
+            if (bar) bar.style.width = '100%';
+            if (pctEl) pctEl.innerText = '100%';
+            if (statusEl) statusEl.innerText = 'AI Proctoring Models Ready!';
+            if (spinner) spinner.style.display = 'none';
+            if (btn && btn.disabled) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa fa-play"></i> Start Setup';
+            }
+            clearInterval(entryCheckId);
+        }
+    }, 400);
 })();
 </script>
