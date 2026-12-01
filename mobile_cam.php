@@ -562,6 +562,30 @@ $ajax_url = (new moodle_url('/local/netrago/ajax_mobile.php'))->out(false);
                 }).then(function(res) {
                     return res.json();
                 }).then(function(data) {
+                    if (data && data.terminated) {
+                        // Laptop finished exam or hit max strikes -> auto-stop & logout Side-Cam
+                        isLoggedIn = false;
+                        if (loopId) {
+                            clearInterval(loopId);
+                            loopId = null;
+                        }
+                        if (currentStream) {
+                            currentStream.getTracks().forEach(function(t) { t.stop(); });
+                            currentStream = null;
+                        }
+                        video.srcObject = null;
+                        btnStart.style.display = 'none';
+                        btnFlip.style.display = 'none';
+                        btnLogout.style.display = 'none';
+                        badge.className = 'badge';
+                        statusText.innerText = 'Session Ended';
+                        syncStatus.innerText = 'Auto-Logged Out';
+                        syncStatus.style.color = '#94a3b8';
+                        aiStatusEl.innerText = 'Stopped';
+                        aiStatusEl.style.color = '#94a3b8';
+                        document.getElementById('instruction-text').innerHTML = '<strong>Exam Session Ended:</strong> Your exam has been submitted or terminated. Side-Camera has been automatically disconnected.';
+                        return;
+                    }
                     if (data && data.success) {
                         framesSent++;
                         frameCountEl.innerText = framesSent;

@@ -147,6 +147,12 @@ $mobile_status_url = (new moodle_url('/local/netrago/ajax_mobile.php', [
 $config['mobile_cam_url'] = $mobile_cam_url;
 $config['mobile_status_url'] = $mobile_status_url;
 
+// Reset any stale terminated flag from a previous attempt so a fresh QR pairing works cleanly
+$stale_status_file = $CFG->dataroot . '/temp/netrago_mobile_' . $cmid . '_' . $USER->id . '.json';
+if (file_exists($stale_status_file)) {
+    @unlink($stale_status_file);
+}
+
 $requirekyc = isset($settings->requirekyc) ? $settings->requirekyc : 1;
 $requires_password = false;
 if ($cm->modname === 'quiz') {

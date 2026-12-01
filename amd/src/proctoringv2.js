@@ -990,12 +990,36 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             }, 2000);
         },
 
+        terminateMobileSideCam: function(reason) {
+            if (!this.config || !this.config.mobile_status_url || this._mobileTerminated) return;
+            this._mobileTerminated = true;
+            var terminateUrl = this.config.mobile_status_url.replace('action=status', 'action=terminate') + '&reason=' + encodeURIComponent(reason || 'Exam ended');
+            try {
+                if (navigator.sendBeacon) {
+                    navigator.sendBeacon(terminateUrl);
+                } else {
+                    fetch(terminateUrl, { method: 'POST', keepalive: true }).catch(function(){});
+                }
+            } catch (e) {}
+        },
+
         bindSubmitListener: function() {
             var self = this;
             var frame = document.getElementById('netrago-quiz-frame');
             if (frame) {
                 frame.addEventListener('load', function() {
                     try {
+                        var frameUrl = frame.contentWindow ? frame.contentWindow.location.href : '';
+                        // If quiz redirected to review.php or view.php, attempt is finished -> auto-logout Side-Cam
+                        if (frameUrl.indexOf('review.php') !== -1 || (self.proctoringStarted && frameUrl.indexOf('mod/quiz/view.php') !== -1)) {
+                            self.terminateMobileSideCam('exam_finished');
+                            if (self.stream) self.stream.getTracks().forEach(function(t) { t.stop(); });
+                            if (self.screenStream) self.screenStream.getTracks().forEach(function(t) { t.stop(); });
+                            var hud = document.getElementById('netrago-proctor-hud');
+                            if (hud) hud.style.display = 'none';
+                            return;
+                        }
+
                         var frameDoc = frame.contentDocument || frame.contentWindow.document;
                         var form = frameDoc.getElementById('responseform') || frameDoc.querySelector('form');
                         if (form) {
@@ -1007,6 +1031,12 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                     } catch(e) {}
                 });
             }
+
+            window.addEventListener('beforeunload', function() {
+                if (self.proctoringStarted) {
+                    self.terminateMobileSideCam('exam_window_closed');
+                }
+            });
         },
 
         applyIframeProtections: function(frameDoc) {
@@ -1871,7 +1901,8 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 blocker.innerHTML = '<div><i class="fa fa-ban fa-3x mb-3"></i><br>FINAL WARNING EXCEEDED<br><span style="font-size:1.2rem;color:white;">' + reason + '</span><br><br><span style="font-size:1rem;color:#ccc;">Your attempt has been forcefully terminated.</span></div>';
                 document.body.appendChild(blocker);
                 
-                // Kill all media streams before redirect
+                // Kill all media streams & auto-logout Side-Cam before redirect
+                self.terminateMobileSideCam('max_strikes_exceeded');
                 if (self.stream) {
                     self.stream.getTracks().forEach(track => track.stop());
                 }

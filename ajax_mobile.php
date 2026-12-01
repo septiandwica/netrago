@@ -41,6 +41,19 @@ $statusfile = $tempdir . '/netrago_mobile_' . $cmid . '_' . $uid . '.json';
 $framefile  = $tempdir . '/netrago_mobile_frame_' . $cmid . '_' . $uid . '.txt';
 
 if ($action === 'upload') {
+    // Check if laptop already terminated the exam session (finished or max strikes)
+    if (file_exists($statusfile)) {
+        $existing = json_decode(@file_get_contents($statusfile), true);
+        if (!empty($existing['terminated'])) {
+            echo json_encode([
+                'success'    => false,
+                'terminated' => true,
+                'reason'     => $existing['reason'] ?? 'Exam session ended',
+            ]);
+            die();
+        }
+    }
+
     $imagedata   = optional_param('imagedata', '', PARAM_RAW);
     $save_log    = optional_param('savelog', 0, PARAM_INT);
     $alert_event = optional_param('alertevent', '', PARAM_ALPHANUMEXT);
@@ -76,6 +89,29 @@ if ($action === 'upload') {
     }
 
     echo json_encode(['success' => true, 'timestamp' => $now]);
+    die();
+}
+
+if ($action === 'terminate') {
+    $reason = optional_param('reason', 'Exam session ended', PARAM_TEXT);
+    $state = [
+        'connected'  => false,
+        'terminated' => true,
+        'reason'     => $reason,
+        'last_seen'  => time(),
+    ];
+    file_put_contents($statusfile, json_encode($state));
+    if (file_exists($framefile)) @unlink($framefile);
+
+    $log = new stdClass();
+    $log->cmid        = $cmid;
+    $log->userid      = $uid;
+    $log->eventtype   = 'side_cam_auto_logout';
+    $log->imagedata   = '';
+    $log->timecreated = time();
+    $DB->insert_record('local_netrago_logs', $log);
+
+    echo json_encode(['success' => true, 'terminated' => true]);
     die();
 }
 
