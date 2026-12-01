@@ -41,8 +41,9 @@ $statusfile = $tempdir . '/netrago_mobile_' . $cmid . '_' . $uid . '.json';
 $framefile  = $tempdir . '/netrago_mobile_frame_' . $cmid . '_' . $uid . '.txt';
 
 if ($action === 'upload') {
-    $imagedata = optional_param('imagedata', '', PARAM_RAW);
-    $save_log  = optional_param('savelog', 0, PARAM_INT);
+    $imagedata   = optional_param('imagedata', '', PARAM_RAW);
+    $save_log    = optional_param('savelog', 0, PARAM_INT);
+    $alert_event = optional_param('alertevent', '', PARAM_ALPHANUMEXT);
 
     if (strlen($imagedata) > 1500000) {
         echo json_encode(['error' => 'Image payload too large']);
@@ -55,6 +56,7 @@ if ($action === 'upload') {
         'last_seen' => $now,
         'cmid'      => $cmid,
         'userid'    => $uid,
+        'alert'     => $alert_event,
     ];
     file_put_contents($statusfile, json_encode($state));
 
@@ -62,18 +64,34 @@ if ($action === 'upload') {
         @file_put_contents($framefile, $imagedata);
     }
 
-    // Persist periodic snapshot to Moodle proctoring logs (e.g. every 30s)
-    if ($save_log === 1 && !empty($imagedata)) {
+    // Persist periodic snapshot OR immediate alert snapshot to Moodle proctoring logs
+    if (($save_log === 1 || !empty($alert_event)) && !empty($imagedata)) {
         $log = new stdClass();
         $log->cmid        = $cmid;
         $log->userid      = $uid;
-        $log->eventtype   = 'side_cam_snapshot';
+        $log->eventtype   = !empty($alert_event) ? $alert_event : 'side_cam_snapshot';
         $log->imagedata   = $imagedata;
         $log->timecreated = $now;
         $DB->insert_record('local_netrago_logs', $log);
     }
 
     echo json_encode(['success' => true, 'timestamp' => $now]);
+    die();
+}
+
+if ($action === 'disconnect') {
+    if (file_exists($statusfile)) @unlink($statusfile);
+    if (file_exists($framefile)) @unlink($framefile);
+
+    $log = new stdClass();
+    $log->cmid        = $cmid;
+    $log->userid      = $uid;
+    $log->eventtype   = 'side_cam_logout';
+    $log->imagedata   = '';
+    $log->timecreated = time();
+    $DB->insert_record('local_netrago_logs', $log);
+
+    echo json_encode(['success' => true, 'disconnected' => true]);
     die();
 }
 
