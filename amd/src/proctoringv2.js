@@ -272,7 +272,7 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             var self = this;
             var needAudio = (self.config && self.config.requireaudio == 1);
             var constraints = { 
-                video: { width: 320, height: 240 }, 
+                video: { width: { ideal: 640 }, height: { ideal: 480 } }, 
                 audio: needAudio 
             };
 
@@ -303,8 +303,10 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                 video.muted = true;
                 video.playsInline = true;
                 video.srcObject = stream;
-                video.style.display = 'none';
+                // Do NOT use display:none (browsers pause decoding frames on display:none videos!)
+                video.style.cssText = 'position:fixed; top:-9999px; left:-9999px; width:320px; height:240px; opacity:0.01; pointer-events:none;';
                 document.body.appendChild(video);
+                video.play().catch(function() {});
                 self.videoElement = video;
                 
                 var preview = document.getElementById('nf-preview-camera');
@@ -1514,9 +1516,11 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             };
 
             var offCanvas = document.createElement('canvas');
-            offCanvas.width = 240;
-            offCanvas.height = 180;
+            offCanvas.width = 320;
+            offCanvas.height = 240;
             var offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
+            self._trackState.lastCanvasW = 320;
+            self._trackState.lastCanvasH = 240;
 
             var setHudStatus = function(state, text, pillColor, dotColor) {
                 var hudPill = document.getElementById('netrago-hud-warning-pill');
@@ -1668,14 +1672,20 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             var trackTick = async function() {
                 if (!self._trackerRunning) return;
 
-                if (!self.proctoringStarted || !self.videoElement || !self.stream || !self.modelsLoaded || self.videoElement.videoWidth === 0) {
+                // Prefer visible HUD video so browser compositor is guaranteed to decode live frames
+                var srcVideo = document.getElementById('netrago-hud-video');
+                if (!srcVideo || srcVideo.readyState < 2 || srcVideo.videoWidth === 0) {
+                    srcVideo = self.videoElement;
+                }
+
+                if (!self.proctoringStarted || !srcVideo || !self.stream || !self.modelsLoaded || srcVideo.readyState < 2 || srcVideo.videoWidth === 0) {
                     setTimeout(trackTick, 600);
                     return;
                 }
 
                 try {
-                    offCtx.drawImage(self.videoElement, 0, 0, offCanvas.width, offCanvas.height);
-                    var options = new faceapi.SsdMobilenetv1Options({ minConfidence: 0.52 });
+                    offCtx.drawImage(srcVideo, 0, 0, offCanvas.width, offCanvas.height);
+                    var options = new faceapi.SsdMobilenetv1Options({ minConfidence: 0.35 });
                     var now = Date.now();
                     var st = self._trackState;
                     var doBioCheck = (self.baselineDescriptor && (now - st.lastBioCheck > 6000));
@@ -1695,12 +1705,12 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
                         st.multiFaceStreak = 0;
                         st.gazeAwayStreak = 0;
 
-                        if (st.noFaceStreak >= 3) {
+                        if (st.noFaceStreak >= 5) {
                             setHudStatus('ALERT: NO FACE', 'No Face Detected', '#ef4444', '#ef4444');
                             self.playAlertChime(true);
                             self.handleViolation('Face not found in camera frame.');
-                            st.noFaceStreak = 1; // Keep alert active without instant double-spam
-                        } else if (st.noFaceStreak >= 1) {
+                            st.noFaceStreak = 2; // Keep alert active without instant double-spam
+                        } else if (st.noFaceStreak >= 2) {
                             setHudStatus('WARNING: ABSENT', 'Position Face in Frame', '#f59e0b', '#f59e0b');
                         }
                     } else if (detections.length > 1) {
@@ -1917,7 +1927,11 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
         },
 
         takeSnapshot: async function(eventType) {
-            if (!this.videoElement || !this.stream) return;
+            var srcVideo = document.getElementById('netrago-hud-video');
+            if (!srcVideo || srcVideo.readyState < 2 || srcVideo.videoWidth === 0) {
+                srcVideo = this.videoElement;
+            }
+            if (!srcVideo || !this.stream || srcVideo.readyState < 2 || srcVideo.videoWidth === 0) return;
             
             if (!this.canvasElement) {
                 this.canvasElement = document.createElement('canvas');
@@ -1928,14 +1942,15 @@ define(['jquery', 'core/ajax', 'core/notification'], function($, ajax, notificat
             }
 
             var ctx = this.canvasElement.getContext('2d', { willReadFrequently: true });
-            ctx.drawImage(this.videoElement, 0, 0, this.canvasElement.width, this.canvasElement.height);
+            ctx.drawImage(srcVideo, 0, 0, this.canvasElement.width, this.canvasElement.height);
             
             var dataUrl = this.canvasElement.toDataURL('image/jpeg', 0.5);
             
             // Perform instant AI check on this spontaneous snapshot
             if (this.modelsLoaded && this.baselineDescriptor) {
                 try {
-                    var detections = await faceapi.detectAllFaces(this.canvasElement).withFaceLandmarks().withFaceDescriptors();
+                    var snapOpts = new faceapi.SsdMobilenetv1Options({ minConfidence: 0.35 });
+                    var detections = await faceapi.detectAllFaces(this.canvasElement, snapOpts).withFaceLandmarks().withFaceDescriptors();
                     if (detections.length === 0) {
                         eventType += '_face_not_found';
                     } else if (detections.length > 1) {
