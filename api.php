@@ -119,10 +119,10 @@ try {
                 // Check KYC status
                 $kyc = $DB->get_record('local_netrago_kyc', ['userid' => $u->id, 'cmid' => $cmid]);
                 
-                // Count strikes (violations)
+                // Count strikes accurately per incident (exclude screen_/sidecam_ mirror snapshots)
                 $strikes = $DB->count_records_select(
                     'local_netrago_logs',
-                    "userid = ? AND cmid = ? AND (eventtype LIKE '%violation%' OR eventtype LIKE '%focus_loss%' OR eventtype LIKE '%tab_switch%' OR eventtype LIKE '%Unrecognized%' OR eventtype LIKE '%not found%')",
+                    "userid = ? AND cmid = ? AND eventtype NOT LIKE 'screen_%' AND eventtype NOT LIKE 'sidecam_%' AND (eventtype LIKE '%violation%' OR eventtype LIKE '%focus_loss%' OR eventtype LIKE '%tab_switch%' OR eventtype LIKE '%Unrecognized%' OR eventtype LIKE '%not found%' OR eventtype LIKE '%not_found%')",
                     [$u->id, $cmid]
                 );
 
@@ -132,6 +132,16 @@ try {
                 // Latest log
                 $latestLog = $DB->get_records_select('local_netrago_logs', 'userid = ? AND cmid = ?', [$u->id, $cmid], 'timecreated DESC', 'eventtype, timecreated', 0, 1);
                 $latestEvent = !empty($latestLog) ? reset($latestLog) : null;
+
+                // Side-cam live heartbeat status
+                $sideCamConnected = false;
+                $mobileStatusFile = $CFG->dataroot . '/temp/netrago_mobile_' . $cmid . '_' . $u->id . '.json';
+                if (file_exists($mobileStatusFile)) {
+                    $mData = json_decode(@file_get_contents($mobileStatusFile), true);
+                    if (!empty($mData['last_seen']) && (time() - (int)$mData['last_seen']) <= 20 && empty($mData['terminated'])) {
+                        $sideCamConnected = true;
+                    }
+                }
 
                 // Quiz attempt details if quiz
                 $quizAttempt = null;
@@ -162,7 +172,8 @@ try {
                     'has_ktp'          => !empty($kyc && !empty($kyc->ktpdata)),
                     'strikes'          => (int)$strikes,
                     'total_logs'       => (int)$totalLogs,
-                    'is_locked'        => ($strikes >= $maxStrikes),
+                    'is_locked'        => ($maxStrikes > 0 && $strikes >= $maxStrikes),
+                    'sidecam_connected'=> $sideCamConnected,
                     'latest_event'     => $latestEvent ? $latestEvent->eventtype : null,
                     'latest_event_time'=> $latestEvent ? (int)$latestEvent->timecreated : null,
                     'quiz_attempt'     => $quizAttempt,
@@ -181,6 +192,7 @@ try {
                     'require_screencapture'  => $settings ? (int)$settings->requirescreencapture : 0,
                     'require_fullscreen'     => $settings ? (int)$settings->requirefullscreen : 0,
                     'require_kyc'            => $settings ? (int)$settings->requirekyc : 1,
+                    'require_dualcam'        => $settings && isset($settings->requiredualcam) ? (int)$settings->requiredualcam : 0,
                     'disable_focusloss'      => $settings ? (int)$settings->disablefocusloss : 0,
                     'disable_copypaste'      => $settings ? (int)$settings->disablecopypaste : 0,
                     'disable_devtools'       => $settings ? (int)$settings->disabledevtools : 0,
@@ -196,18 +208,92 @@ try {
             $user = $DB->get_record('user', ['id' => $userid], 'id, firstname, lastname, email, idnumber', MUST_EXIST);
             $kyc  = $DB->get_record('local_netrago_kyc', ['userid' => $userid, 'cmid' => $cmid]);
             
-            // Fetch logs (limit to 100 most recent for performance)
-            $logs = $DB->get_records('local_netrago_logs', ['userid' => $userid, 'cmid' => $cmid], 'timecreated DESC', 'id, eventtype, imagedata, timecreated', 0, 100);
+            // Fetch logs (limit to 150 most recent for performance)
+            $logs = $DB->get_records('local_netrago_logs', ['userid' => $userid, 'cmid' => $cmid], 'timecreated DESC', 'id, eventtype, imagedata, timecreated', 0, 150);
             
             $formattedLogs = [];
+            $totalCamera = 0;
+            $totalScreen = 0;
+            $totalSidecam = 0;
+            $cameraNoFace = 0;
+            $cameraMultiFace = 0;
+            $suspiciousCount = 0;
+            $leftTest = 0;
+
             foreach ($logs as $l) {
+                $evLower = strtolower($l->eventtype);
+                $isSidecam = (strpos($evLower, 'side_cam') !== false || strpos($evLower, 'sidecam') !== false);
+                $isScreen = (!$isSidecam && (strpos($evLower, 'screen') !== false || strpos($evLower, 'devtools') !== false || strpos($evLower, 'fullscreen') !== false));
+                $isCamera = (!$isSidecam && !$isScreen);
+
+                $stream = $isSidecam ? 'sidecam' : ($isScreen ? 'screen' : 'camera');
+                $isNoFace = (strpos($evLower, 'face_not_found') !== false || strpos($evLower, 'face not found') !== false || strpos($evLower, 'no_face') !== false);
+                $isMultiFace = (strpos($evLower, 'multiple_faces') !== false || strpos($evLower, 'multiple faces') !== false);
+
+                if ($isCamera && (strpos($evLower, 'tab_switch') !== false || strpos($evLower, 'focus_loss') !== false || strpos($evLower, 'visibility') !== false)) {
+                    $leftTest++;
+                }
+
+                $isSuspicious = false;
+                if (strpos($evLower, 'violation') !== false || strpos($evLower, 'not found') !== false || strpos($evLower, 'not_found') !== false || strpos($evLower, 'unrecognized') !== false || strpos($evLower, 'disconnected') !== false || strpos($evLower, 'prohibited') !== false || strpos($evLower, 'multiple_faces') !== false || strpos($evLower, 'covered') !== false) {
+                    $isSuspicious = true;
+                } else if ((strpos($evLower, 'tab_switch') !== false || strpos($evLower, 'focus_loss') !== false) && ($isScreen || $isSidecam)) {
+                    $isSuspicious = true;
+                }
+
+                if (!empty($l->imagedata)) {
+                    if ($isSidecam) {
+                        $totalSidecam++;
+                    } else if ($isScreen) {
+                        $totalScreen++;
+                    } else {
+                        $totalCamera++;
+                        if ($isSuspicious) {
+                            $suspiciousCount++;
+                        }
+                        if ($isNoFace) {
+                            $cameraNoFace++;
+                        } else if ($isMultiFace) {
+                            $cameraMultiFace++;
+                        }
+                    }
+                }
+
                 $formattedLogs[] = [
-                    'id'          => (int)$l->id,
-                    'eventtype'   => $l->eventtype,
-                    'has_image'   => !empty($l->imagedata),
-                    'imagedata'   => $l->imagedata, // base64 string
-                    'timecreated' => (int)$l->timecreated,
+                    'id'            => (int)$l->id,
+                    'eventtype'     => $l->eventtype,
+                    'event_clean'   => ucwords(str_replace('_', ' ', $l->eventtype)),
+                    'stream'        => $stream,
+                    'is_suspicious' => $isSuspicious,
+                    'has_image'     => !empty($l->imagedata),
+                    'imagedata'     => $l->imagedata, // base64 string
+                    'timecreated'   => (int)$l->timecreated,
                 ];
+            }
+
+            $facesFound = max(0, $totalCamera - $cameraNoFace);
+            $facePresence = $totalCamera > 0 ? max(0, min(100, round(($facesFound / $totalCamera) * 100))) : 0;
+            $totalFacesSum = max(0, $totalCamera - $cameraNoFace - $cameraMultiFace) + ($cameraMultiFace * 2);
+            $avgFacesNum = $totalCamera > 0 ? round($totalFacesSum / $totalCamera, 2) : 0;
+            if ($totalCamera === 0) {
+                $avgFacesLabel = 'No camera data';
+            } else if ($cameraMultiFace > 0 && $avgFacesNum > 1.05) {
+                $avgFacesLabel = $avgFacesNum . ' (Multiple faces detected)';
+            } else if ($avgFacesNum >= 0.5) {
+                $avgFacesLabel = $avgFacesNum . ' (Single face)';
+            } else if ($avgFacesNum > 0) {
+                $avgFacesLabel = $avgFacesNum . ' (Intermittent face)';
+            } else {
+                $avgFacesLabel = '0 (No face)';
+            }
+
+            $sideCamConnected = false;
+            $mobileStatusFile = $CFG->dataroot . '/temp/netrago_mobile_' . $cmid . '_' . $userid . '.json';
+            if (file_exists($mobileStatusFile)) {
+                $mData = json_decode(@file_get_contents($mobileStatusFile), true);
+                if (!empty($mData['last_seen']) && (time() - (int)$mData['last_seen']) <= 20 && empty($mData['terminated'])) {
+                    $sideCamConnected = true;
+                }
             }
 
             echo json_encode([
@@ -223,6 +309,16 @@ try {
                     'timeverified' => $kyc ? (int)$kyc->timeverified : null,
                     'selfiedata'   => $kyc ? $kyc->selfiedata : null,
                     'ktpdata'      => $kyc ? $kyc->ktpdata : null,
+                ],
+                'metrics'   => [
+                    'face_presence'     => $facePresence,
+                    'average_faces'     => $avgFacesLabel,
+                    'left_test'         => $leftTest,
+                    'suspicious_count'  => $suspiciousCount,
+                    'total_camera'      => $totalCamera,
+                    'total_screen'      => $totalScreen,
+                    'total_sidecam'     => $totalSidecam,
+                    'sidecam_connected' => $sideCamConnected,
                 ],
                 'logs'      => $formattedLogs,
             ]);
